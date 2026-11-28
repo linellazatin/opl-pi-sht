@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -101,23 +101,34 @@ function readSpill(data: StoredData): StoredData | null {
  */
 export function pruneCache(now: number = Date.now(), maxBytes: number = MAX_CACHE_BYTES): number {
   const dir = cacheDir();
-  if (!existsSync(dir)) return 0;
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return 0; // The cache is optional, including when the directory is inaccessible.
+  }
   const cutoff = now - CACHE_TTL_MS;
   let removed = 0;
+  const remove = (path: string): boolean => {
+    try {
+      unlinkSync(path);
+      removed++;
+      return true;
+    } catch {
+      return false; // Races and removal failures must not fail the fetch/search.
+    }
+  };
   const alive: { path: string; mtimeMs: number; size: number }[] = [];
-  for (const name of readdirSync(dir)) {
+  for (const name of names) {
     if (!name.endsWith(".json")) continue;
     const path = join(dir, name);
     try {
-      const stat = statSync(path);
-      if (stat.mtimeMs < cutoff) {
-        rmSync(path, { force: true });
-        removed++;
-        continue;
-      }
+      const stat = lstatSync(path);
+      if (!stat.isFile()) continue;
+      if (stat.mtimeMs < cutoff && remove(path)) continue;
       alive.push({ path, mtimeMs: stat.mtimeMs, size: stat.size });
     } catch {
-      // Raced away between readdir and stat: nothing to keep.
+      // The entry may have disappeared since the directory was read.
     }
   }
   let total = alive.reduce((sum, f) => sum + f.size, 0);
@@ -125,9 +136,7 @@ export function pruneCache(now: number = Date.now(), maxBytes: number = MAX_CACH
     alive.sort((a, b) => a.mtimeMs - b.mtimeMs); // oldest first
     for (const f of alive) {
       if (total <= maxBytes) break;
-      rmSync(f.path, { force: true });
-      total -= f.size;
-      removed++;
+      if (remove(f.path)) total -= f.size;
     }
   }
   return removed;
