@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { section, ok, fail, warn, info, msHuman, truncate, sanitizeForReport } from "./util/format";
-import { getOllamaBaseUrl, detectProvider } from "./util/providers";
+import { getOllamaBaseUrl, detectProvider, type ProviderInfo } from "./util/providers";
 import { debugLog } from "./util/debug";
 import { CONFIG, WEATHER_TOOL_DEFINITION, buildToolResultMessages, getEffectiveConfig, readTestConfig, type ChatFn, type ChatMessage } from "./util/config";
 import { branding as sharedBranding, codingRecommendation, formatInstructionScore, formatTestSummary, recommendation } from "./report";
@@ -16,7 +16,7 @@ import { scoreReasoning, averageScore } from "./scoring";
 import { applyLlamagputop, applyLlamagputopModelStats, buildServerStats, fetchLlamaServerMetrics, fetchLlamaServerProps, fetchLlamagputopHealth, fetchLlamagputopStats, type ServerStats } from "./llama-server";
 import type { SimplebenchOptions, TestRecord } from "./types";
 
-type BenchmarkModel = { id: string; provider?: string; api?: string; reasoning?: boolean; thinkingLevelMap?: Record<string, string | null> };
+type BenchmarkModel = { id: string; provider?: string; api?: string; baseUrl?: string; reasoning?: boolean; thinkingLevelMap?: Record<string, string | null> };
 type BenchmarkContext = { model?: BenchmarkModel; getScopedModels?: () => ReadonlyArray<{ model: BenchmarkModel }> };
 
 type ThinkingMode = { requested: "default" | "max"; effective: "provider-default" | "openai-reasoning-effort" | "pi-bedrock-reasoning"; level: "max" | null };
@@ -154,12 +154,8 @@ const effectiveConfig = getEffectiveConfig();
 
 // ── helpers ──────────────────────────────────────────────────────────
 
-/**
- * Get the current Ollama base URL.
- * Re-reads on every call so /ollama-sync changes take effect immediately.
- */
-function ollamaBase(): string {
-  return getOllamaBaseUrl();
+function chatHeaders(apiKey?: string): Record<string, string> {
+  return apiKey ? { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` } : { "Content-Type": "application/json" };
 }
 
 /**
@@ -176,11 +172,11 @@ async function rateLimitDelay(): Promise<void> {
 /**
  * Create a chat function for Ollama API.
  */
-function makeOllamaChatFn(useStreaming = true): ChatFn {
+function makeOllamaChatFn(baseUrl: string, apiKey?: string, useStreaming = true): ChatFn {
   return async (model, messages, options) => {
     const chatFn = useStreaming ? ollamaChatStream : ollamaChat;
     const startedAt = new Date().toISOString();
-    const result = await chatFn(model, messages, options ?? {});
+    const result = await chatFn(baseUrl, apiKey, model, messages, options ?? {});
     return {
       content: result.response?.message?.content || "",
       toolCalls: result.response?.message?.tool_calls,
@@ -219,11 +215,6 @@ function makeOpenAiChatFn(baseUrl: string, apiKey?: string, thinkingMax = false)
       }));
     }
 
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (apiKey) {
-      headers["Authorization"] = `Bearer ${apiKey}`;
-    }
-
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), CONFIG.TOOL_TEST_TIMEOUT_MS);
     const startedAt = new Date().toISOString();
@@ -231,7 +222,7 @@ function makeOpenAiChatFn(baseUrl: string, apiKey?: string, thinkingMax = false)
     try {
       const res = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
-        headers,
+        headers: chatHeaders(apiKey),
         body: JSON.stringify(body),
         signal: controller.signal,
       });
@@ -397,16 +388,18 @@ function makePiBedrockThinkingChatFn(modelConfig: BenchmarkModel): ChatFn {
 /**
  * Create the appropriate chat function based on provider type.
  */
-function makeChatFn(providerInfo: { kind: string; name: string; baseUrl?: string; region?: string; apiKey?: string; apiMode?: string }, thinking: ThinkingMode, modelConfig: BenchmarkModel | undefined): ChatFn {
-  if (providerInfo.kind === "ollama") return makeOllamaChatFn();
+function makeChatFn(providerInfo: ProviderInfo, thinking: ThinkingMode, modelConfig: BenchmarkModel | undefined): ChatFn {
   if (providerInfo.kind === "bedrock") return thinking.effective === "pi-bedrock-reasoning" && modelConfig
     ? makePiBedrockThinkingChatFn(modelConfig)
     : makeBedrockChatFn(providerInfo);
-  const baseUrl = providerInfo.baseUrl || ollamaBase();
-  return makeOpenAiChatFn(baseUrl, providerInfo.apiKey, thinking.effective === "openai-reasoning-effort");
+  const { baseUrl, apiKey, name, apiMode } = providerInfo;
+  if (!baseUrl || !/^https?:\/\//i.test(baseUrl)) throw new Error(`Simplebench provider "${name}" has no supported HTTP(S) endpoint`);
+  if (providerInfo.kind === "ollama") return makeOllamaChatFn(baseUrl, apiKey);
+  if (apiMode !== "openai-completions") throw new Error(`Simplebench provider "${name}" uses an unsupported API: ${apiMode}`);
+  return makeOpenAiChatFn(baseUrl, apiKey, thinking.effective === "openai-reasoning-effort");
 }
 
-function makeOllamaToolChatFn(): ChatFn {
+function makeOllamaToolChatFn(baseUrl: string, apiKey?: string): ChatFn {
   return async (model, messages, options) => {
     const tools = (options?.tools as any[] | undefined) || undefined;
     const body: any = {
@@ -423,9 +416,9 @@ function makeOllamaToolChatFn(): ChatFn {
     const startedAt = new Date().toISOString();
     const start = Date.now();
     try {
-      const res = await fetch(`${ollamaBase()}/api/chat`, {
+      const res = await fetch(`${baseUrl}/api/chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: chatHeaders(apiKey),
         body: JSON.stringify(body),
         signal: controller.signal,
       });
@@ -469,6 +462,8 @@ interface OllamaChatResult {
 }
 
 async function ollamaChat(
+  baseUrl: string,
+  apiKey: string | undefined,
   model: string,
   messages: Array<{ role: string; content: string }>,
   options: Record<string, unknown> = {},
@@ -477,7 +472,7 @@ async function ollamaChat(
 ): Promise<OllamaChatResult> {
   const { tools, ...generationOptions } = options as any;
   const body: any = { model, messages, stream: false, ...(tools ? { tools } : {}), ...(Object.keys(generationOptions).length ? { options: generationOptions } : {}) };
-  const url = `${ollamaBase()}/api/chat`;
+  const url = `${baseUrl}/api/chat`;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     const start = Date.now();
@@ -486,7 +481,7 @@ async function ollamaChat(
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: chatHeaders(apiKey),
         body: JSON.stringify(body),
         signal: controller.signal,
       });
@@ -534,6 +529,8 @@ async function ollamaChat(
 }
 
 async function ollamaChatStream(
+  baseUrl: string,
+  apiKey: string | undefined,
   model: string,
   messages: Array<{ role: string; content: string }>,
   options: Record<string, unknown> = {},
@@ -541,7 +538,7 @@ async function ollamaChatStream(
 ): Promise<OllamaChatResult> {
   const { tools, ...generationOptions } = options as any;
   const body: any = { model, messages, stream: true, ...(tools ? { tools } : {}), ...(Object.keys(generationOptions).length ? { options: generationOptions } : {}) };
-  const url = `${ollamaBase()}/api/chat`;
+  const url = `${baseUrl}/api/chat`;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -549,7 +546,7 @@ async function ollamaChatStream(
   try {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: chatHeaders(apiKey),
       body: JSON.stringify(body),
       signal: controller.signal,
     });
@@ -747,9 +744,12 @@ function codingTestRecords(coding: Awaited<ReturnType<typeof testCodingLite>>): 
 
 // ── get models to test ─────────────────────────────────────────────────
 
-async function getOllamaModels(): Promise<string[]> {
+async function getOllamaModels(provider?: ProviderInfo): Promise<string[]> {
   try {
-    const res = await fetch(`${ollamaBase()}/api/tags`, { signal: AbortSignal.timeout(15000) });
+    const res = await fetch(`${provider?.baseUrl ?? getOllamaBaseUrl()}/api/tags`, {
+      headers: chatHeaders(provider?.apiKey),
+      signal: AbortSignal.timeout(15000),
+    });
     if (!res.ok) return [];
     const data = await res.json();
     return (data.models || []).map((m: any) => m.name).filter(Boolean);
@@ -768,9 +768,15 @@ async function testModelExtended(model: string, ctx?: any, options: SimplebenchO
   // programmatic run has no session, so the harness directory is all there is.
   const artifactDir = ctx?.cwd ?? process.cwd();
   const totalStart = Date.now();
-  const providerInfo = ctx ? await detectProvider(ctx) : { kind: "ollama" as const, name: "ollama" };
   const resolvedModel = resolveBenchmarkModel(ctx, model);
+  const providerInfo: ProviderInfo = ctx
+    ? await detectProvider({ model: options.allModels ? ctx.model : resolvedModel.model ?? ctx.model, modelRegistry: ctx.modelRegistry })
+    : { kind: "ollama", name: "ollama", baseUrl: getOllamaBaseUrl() };
   const thinking = resolveThinkingMode(providerInfo, resolvedModel.model, options.thinkingMax === true);
+  const chatFn = makeChatFn(providerInfo, thinking, resolvedModel.model);
+  const toolChatFn = providerInfo.kind === "ollama" && providerInfo.baseUrl
+    ? makeOllamaToolChatFn(providerInfo.baseUrl, providerInfo.apiKey)
+    : chatFn;
   const suite: "baseline" | "coding-lite" | "test-all" = options.testAll ? "test-all" : options.codingLite ? "coding-lite" : "baseline";
 
   // Direct llama-server probes are separate from the provider route. This is
@@ -827,13 +833,6 @@ async function testModelExtended(model: string, ctx?: any, options: SimplebenchO
   lines.push(info(`Provider: ${providerInfo.name} (${providerInfo.kind})`));
   lines.push(info(`Thinking: ${thinking.effective}`));
   lines.push(info(`Suite: ${suite}`));
-
-  // Create chat functions for different test types
-  // Use provider-appropriate chat functions
-  const chatFn = makeChatFn(providerInfo, thinking, resolvedModel.model);
-  const toolChatFn = providerInfo.kind === "ollama" ? makeOllamaToolChatFn()
-    : providerInfo.kind === "bedrock" ? makeChatFn(providerInfo, thinking, resolvedModel.model)
-    : makeOpenAiChatFn(providerInfo.baseUrl || ollamaBase(), providerInfo.apiKey, thinking.effective === "openai-reasoning-effort");
 
   // Progress notification helper — safe to call even without a TUI context
   const progress = (msg: string) => ctx?.ui?.notify?.(msg, "info");

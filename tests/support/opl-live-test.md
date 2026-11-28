@@ -95,7 +95,7 @@ Run `npm run test:opl-simplebench`.
 
 1. Activate `simplebench` if allowed. It has no status/discovery tool action; omitting a model normally benchmarks the selected model, so do not call it with empty arguments.
 2. After verifying that current code rejects tags before benchmark work, call `simplebench({ no_artifact: true, tag: "live probe invalid tag" })`. Expected: single-word-tag validation error with no inference, credential lookup, artifact, or generated-code execution.
-3. This proves only live registration and early validation. The suite covers benchmark orchestration and verifier-environment canaries; it does not establish current provider credentials or live inference.
+3. This proves only live registration and early validation. For a routing check without paid inference, benchmark against a disposable OpenAI-compatible server at `127.0.0.1` using a fixture key. Check the request path and bearer header together. The suite does not establish real provider credentials or inference.
 4. Run a real benchmark only with explicit approval for model, suite, cost/runtime, artifact policy, and generated-code risk. Prefer `no_artifact: true` when no files are requested. Coding-lite executes model-authored code under the user's filesystem/network permissions; its environment allowlist is not a sandbox. Do not run `test_all` merely for extension smoke coverage.
 
 ## 8. opl-init

@@ -246,6 +246,8 @@ Four categories can be in play: the closed-answer contract, instruction followin
 
 ## Provider authentication
 
+The benchmark uses the selected model's provider endpoint for chat and tool tests. A loopback URL can serve an OpenAI-compatible proxy; it does not imply Ollama. The `ollama` provider and explicitly configured native Ollama endpoints use `/api/chat` on their own server, including any configured bearer key. `--all` also lists models on that Ollama endpoint. Only the default `ollama` provider can fall back to `OLLAMA_HOST` or the local Ollama default; an explicit HTTPS scheme is preserved. Missing endpoints and unsupported APIs fail before inference rather than falling back to a different server.
+
 Stored credentials are resolved by Pi, not read verbatim. A `!command` or `$VAR` value in `auth.json`, and an OAuth login, arrive as the key Pi itself would send to that provider. Simplebench asks `ctx.modelRegistry` for the selected model's credential, so a reference that fails to resolve leaves the key empty instead of sending the reference text; the raw file is read only when there is no Pi context to resolve it (a programmatic run) or the resolver is unavailable.
 
 ### LiteLLM and OpenAI-compatible proxies
@@ -254,7 +256,7 @@ Configure a provider API key in `models.json` as a literal value or a `$VAR`/`${
 
 ### OpenRouter
 
-Simplebench uses, in order, a configured provider key, `OPENROUTER_API_KEY`, then the credential Pi stores for OpenRouter (resolved by Pi, so a command-backed key or an OAuth login works). A `models.json` provider entry containing only `modelOverrides` does not replace OpenRouter's built-in base URL.
+Simplebench uses, in order, a configured provider key, `OPENROUTER_API_KEY`, then the credential Pi stores for OpenRouter (resolved by Pi, so a command-backed key or an OAuth login works). An `apiKey`-only or `modelOverrides`-only entry in `models.json` keeps OpenRouter's built-in base URL unless a base URL is explicitly overridden.
 
 ### Amazon Bedrock
 
