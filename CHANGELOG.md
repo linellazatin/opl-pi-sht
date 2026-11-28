@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.7] - Installer and extension fixes, Pi 1.7 validation
+
+- **Notice**: The next update will raise the compatibility floor to Pi `1.0.0`.
+- **`opl-simplebench`**: keep built-in endpoints for credential-only overrides, use the selected server and credential for local proxies and Ollama, and reject unsupported routes instead of falling back to localhost.
+- **`opl-browser`**: bound running actions with a deadline. Aborting or timing out an active action closes Chromium and clears stored results; aborting a queued action leaves the active browser alone.
+- **`opl-footer`**: count billed tool results, compactions, and branch summaries in active-branch tokens and cost without increasing the API-call count.
+- **`opl-webaccess`**: skip non-files during cache pruning and return successful results even if cache cleanup fails.
+- **Installer**: refuse to copy through extension symlinks or overwrite config symlinks with `--force-configs`. Unforced config links are kept, even if their target is missing.
+- **CI**: test Pi `~1.7.0` in the rolling job. Keep the locked Pi `1.5.2` baseline and `0.87.0` floor.
+- **Compatibility**: exercised all 12 extensions on Pi `1.7.0`. The new OSC 7577 resume command preserves profiles and tool restrictions but omits `--offline`; the root README documents manual offline resume.
+
 ## [0.3.6] - simplebench credential resolution and Pi 1.6.1 re-validation
 
 - **`opl-simplebench`**: stored provider credentials are resolved by Pi (`ctx.modelRegistry.getApiKeyAndHeaders()`) instead of read from `auth.json` as text, so a `!command` or `$VAR` key and an OAuth login reach the provider as the key Pi would send rather than as the reference text. 

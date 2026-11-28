@@ -15,6 +15,17 @@
 A portable collection of various Pi coding agent extensions. Repository directories and config files use `opl-`; established Pi-facing commands and tool names stay compatible.
 
 >
+> ### v0.3.7 installer and extension fixes, Pi 1.7 validation
+>
+> - The [checkout installer](#checkout-installer) no longer copies through extension or forced config symlinks. [Simplebench](extensions/opl-simplebench/README.md#provider-authentication) keeps credentials with their configured provider endpoints.
+> - [`opl-browser`](extensions/opl-browser/README.md#configuration) actions honor cancellation and deadlines. [Webaccess](extensions/opl-webaccess/README.md#extension-features) returns results even if cache cleanup fails.
+> - [`opl-footer`](extensions/opl-footer/README.md#session-and-performance-statistics) tokens and cost now include billed tool results, compactions, and branch summaries.
+> - Validated all 12 extensions on Pi `1.7.0`. Rolling CI now tests `~1.7.0`; the `0.87.0` floor is unchanged in this release. The next update will raise it to Pi `1.0.0`.
+>
+> #### Pi 1.7.0 terminal resume
+>
+> Pi 1.7.0 introduced [OSC 7577 terminal resume](https://www.superlogical.com/rex/docs/build/program-resume); Pi 1.6.1 did not have it. On 1.7.0, the reported resume command preserves the agent profile and tool/resource flags but omits `--offline`. If startup must stay offline, resume manually with `pi --offline --session <id>` and repeat your original profile and restriction flags. `--offline` disables startup network operations; it is not a network sandbox.
+>
 > ### v0.3.6 simplebench credential resolution and Pi 1.6.1 re-validation
 >
 > - [`opl-simplebench`](extensions/opl-simplebench/README.md#provider-authentication) resolves stored provider credentials through Pi, so `!command`/`$VAR` keys and OAuth logins arrive as the key Pi would send instead of their reference text; the raw read stays as the no-context fallback.
@@ -24,25 +35,6 @@ A portable collection of various Pi coding agent extensions. Repository director
 >
 > - Restricted default Git branch and remote commands to basic listings; unnamed plans avoid overwrites, and unreadable plan entries are skipped.
 > - Updated rolling host checks to Pi `~1.6.0`, retaining the `0.87.0` floor.
->
-> ### v0.3.4 workflow split and extension hardening
->
-> - CI is now `validate.yml` (every check: typecheck, suite, dependency audit, rolling `~1.5.0` + `0.87.0` floor) plus `release.yml` (tag check, publish, GitHub release), which gates on `validate.yml`.
-> - Small hardening across [`opl-ctxtrim`](extensions/opl-ctxtrim/README.md#scope), [`opl-simplebench`](extensions/opl-simplebench/README.md#amazon-bedrock), [`opl-todo`](extensions/opl-todo/README.md#features), [`opl-browser`](extensions/opl-browser/README.md#extension-features) and [`opl-footer`](extensions/opl-footer/README.md#features): clone only on a trim, typechecked + guarded Bedrock import, single-library TypeBox schema, store cleared on close, and bounded TTFT + leaf-id memoisation.
->
-> ### v0.3.3 pi 1.5.1 + .2 compatibility updates
->
-> - Lockfile pinned to Pi `1.5.2`; updated some extensions per latest release:
-> - [`opl-footer`](extensions/opl-footer/README.md#available-segments) bills idle cache-warm usage entries
-> - [`opl-ctxtrim`](extensions/opl-ctxtrim/README.md#scope) trims tool definitions carried inline by Anthropic threads
-> - [`opl-todo`](extensions/opl-todo/README.md#features) re-mounts its overlay after Pi disposes it (before it gets stale)
-> - character caps no longer split surrogate pairs across [`opl-webaccess`](extensions/opl-webaccess/README.md#extension-features), [`opl-browser`](extensions/opl-browser/README.md#extension-features), [`opl-guardian`](extensions/opl-guardian/README.md#permission-gate), [`opl-simplebench`](extensions/opl-simplebench/README.md#coding-lite) and [`opl-init`](extensions/opl-init/README.md#extension-features)
-> - CI now schedules the rolling host check and gates the resolved version
->
-> ### v0.3.2 compatibility updates
->
-> - `opl-ctxtrim` handles additional OpenAI Responses input declarations.
-> - `opl-questionnaire` expose blocked/question metadata on Pi >=1.5; Pi 0.87.0 remains supported.
 >
 > [CHANGELOG](CHANGELOG.md)
 >
@@ -79,7 +71,7 @@ npx playwright install chromium
 {
   "packages": [
     {
-      "source": "npm:@openlines/opl-pi-sht@0.3.6",
+      "source": "npm:@openlines/opl-pi-sht@0.3.7",
       "extensions": ["extensions/opl-init/index.ts", "extensions/opl-todo/index.ts"]
     }
   ]
