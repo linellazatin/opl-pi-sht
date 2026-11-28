@@ -130,6 +130,7 @@ Run `npm run test:opl-footer`.
 1. Ask whether enabled footer rows remained visible and values updated during the preceding tool calls, without unexpected clipping or blanking. Offer visual-only and unobserved options; do not require segments absent from the operator's layout.
 2. Record the observed fields. During an active run, status need not be `Ready`; that transition happens only after the agent settles. Do not claim post-settle behavior while the current turn is still running.
 3. Do not alter `/configurator`, switch providers, or enable quota endpoints just for a smoke check. Branch/compaction cache invalidation, optional quota refreshes, configuration persistence, empty-row budgets, and fault isolation remain automated-only unless separately exercised with approval.
+4. In a disposable profile, use synthetic usage on a fixture tool result, compaction, and branch summary. Check that current-branch tokens and cost include each without increasing the API-call counter. No paid classifier or image request is needed.
 
 ## Final integration and integrity
 

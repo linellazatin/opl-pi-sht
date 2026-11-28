@@ -3,7 +3,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { visibleWidth, truncateToWidth } from "@earendil-works/pi-tui";
 import type { TUI } from "@earendil-works/pi-tui";
 
-import type { SegmentContext, StatusLineSegmentId, UsageStats, SessionStats, SessionEvent, ThinkingLevelEvent, AssistantMessageEvent, UsageEntryEvent, ToolResultEvent, UserBashEvent } from "./types.js";
+import type { SegmentContext, StatusLineSegmentId, UsageStats, SessionStats, SessionEvent, ThinkingLevelEvent, SessionMessageEvent, UsageEntryEvent, ToolResultEvent, UserBashEvent } from "./types.js";
 import { renderSegment } from "./segments/index.js";
 import { estimateContextUsage } from "./segments/context.js";
 import { createAgentStatusTracker } from "./segments/status.js";
@@ -46,8 +46,8 @@ const LAYOUT_ROWS = [
 // Status Line Builder
 // ═══════════════════════════════════════════════════════════════════════════
 
-const isAssistantMessageEvent = (e: SessionEvent): e is AssistantMessageEvent =>
-  e.type === "message" && (e as AssistantMessageEvent).message.role === "assistant";
+const isMessageEvent = (e: SessionEvent): e is SessionMessageEvent =>
+  e.type === "message";
 
 const isThinkingEvent = (e: SessionEvent): e is ThinkingLevelEvent =>
   e.type === "thinking_level_change";
@@ -94,17 +94,25 @@ export function deriveBranchFacts(
   },
 ): BranchFacts {
   const completedMessages = branch
-    .filter(isAssistantMessageEvent)
-    .map((e) => e.message as AssistantMessage)
+    .filter(isMessageEvent)
+    .map((e) => e.message)
+    .filter((m): m is AssistantMessage => m?.role === "assistant")
     .filter((m) => m.stopReason !== "error" && m.stopReason !== "aborted");
-  // Bill every provider request the session paid for. Pi >=1.5.1 warms the prompt cache
-  // while idle and books those calls as `usage` entries instead of assistant replies, and
-  // its own totals count them, so the footer has to as well or `$` disagrees with the
-  // "Cache warmed" line above it. An errored or aborted reply is not billed and stays out.
-  const billedUsage = [
-    ...completedMessages.map((m) => (m as { usage?: unknown }).usage),
-    ...branch.filter(isUsageEntry).map((e) => e.usage),
+  // Idle prompt-cache refreshes are recorded as standalone `usage` entries.
+  const usageEntries = branch.filter(isUsageEntry);
+  const billedUsage: unknown[] = [
+    ...completedMessages.map((m) => m.usage),
+    ...usageEntries.map((e) => e.usage),
   ];
+  // A codemode result can aggregate several classifier/image requests and still be billed
+  // if the script later fails. Count its usage, not the result itself as an API call.
+  for (const entry of branch) {
+    if (isMessageEvent(entry) && entry.message?.role === "toolResult") {
+      billedUsage.push(entry.message.usage);
+    } else if ((entry.type === "compaction" || entry.type === "branch_summary") && "usage" in entry) {
+      billedUsage.push(entry.usage);
+    }
+  }
   // Session entries are host data: a missing usage block reads as zero instead of
   // throwing and blanking every row.
   const usageStats = billedUsage.reduce<UsageStats>(
@@ -136,10 +144,10 @@ export function deriveBranchFacts(
     // Prompt/API/tool counts are reconstructed from the branch so they survive quit/resume.
     // Timing stats (llmMs, toolMs, ttftSamples) are ephemeral — not stored in messages.
     branchPrompts: branch.filter(
-      (e) => e.type === "message" && (e as AssistantMessageEvent).message?.role === "user",
+      (e) => isMessageEvent(e) && e.message?.role === "user",
     ).length,
     branchCompactions: branch.filter((entry) => entry.type === "compaction").length,
-    branchApiCalls: billedUsage.length,
+    branchApiCalls: completedMessages.length + usageEntries.length,
     branchToolCalls: completedMessages.reduce((sum, msg) => {
       const content = (msg as { content?: unknown }).content;
       return sum + (Array.isArray(content) ? content.filter((block) => (block as any)?.type === "toolCall").length : 0);

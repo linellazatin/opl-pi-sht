@@ -160,9 +160,9 @@ export interface ThinkingLevelEvent {
   thinkingLevel?: string;
 }
 
-export interface AssistantMessageEvent {
+export interface SessionMessageEvent {
   type: "message";
-  message: { role: string };
+  message: { role: string; usage?: unknown };
 }
 
 // Pi appends model-attributed usage that never enters the LLM context, such as the
@@ -175,7 +175,7 @@ export interface UsageEntryEvent {
   usage?: unknown;
 }
 
-export type SessionEvent = ThinkingLevelEvent | AssistantMessageEvent | UsageEntryEvent | { type: string };
+export type SessionEvent = ThinkingLevelEvent | SessionMessageEvent | UsageEntryEvent | { type: string };
 
 // Rendered segment output
 export interface RenderedSegment {
