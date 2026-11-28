@@ -19,7 +19,7 @@ USAGE="Usage: $0 [--link] [--only EXTENSION...] [--force-configs] [--no-prune]
                     (non-destructive; does not overwrite existing files)
   --only, -o        Install only the listed extensions. opl-configurator, opl-footer,
                     opl-input, and opl-modes are a bundle: selecting any one installs all four.
-  --force-configs   Overwrite config files that already exist in \$AGENT_DIR/configs.
+  --force-configs   Overwrite existing regular config files in copy mode.
   --no-prune        Keep extension directories recorded by a previous install of this
                     collection even when this release no longer ships them.
   --help            Show this help message and exit
@@ -27,7 +27,9 @@ USAGE="Usage: $0 [--link] [--only EXTENSION...] [--force-configs] [--no-prune]
 
 Configs come from configs/<extension>.json when the repo carries one, otherwise from
 configs/<extension>.json.sample (the shipped default). An existing file in
-\$AGENT_DIR/configs is never overwritten unless --force-configs is given."
+\$AGENT_DIR/configs is never overwritten unless --force-configs is given.
+Copy mode refuses extension symlinks and refuses config symlinks with --force-configs.
+Remove the link itself before switching a linked destination to copy mode."
 
 MODE="copy"
 FORCE_CONFIGS=0
@@ -135,6 +137,29 @@ echo "Target: $AGENT_DIR  ($AGENT_DIR_SOURCE)"
 echo "Extensions: ${SELECTED[*]}"
 echo ""
 
+# Check all selected destinations before copying any files.
+if [[ "$MODE" == "copy" ]]; then
+    for extension in "${SELECTED[@]}"; do
+        dest="$AGENT_DIR/extensions/$extension"
+        if [[ -L "$dest" ]]; then
+            echo "Refusing to copy through extension symlink: $dest (remove the link first)." >&2
+            exit 1
+        fi
+        [[ "$FORCE_CONFIGS" -eq 1 ]] || continue
+        contains "$extension" "${CONFIGLESS[@]}" && continue
+        dest="$AGENT_DIR/configs/$extension.json"
+        [[ -n "$(config_source "$extension")" ]] || continue
+        if [[ -L "$dest" ]]; then
+            echo "Refusing to overwrite config symlink: $dest (remove the link first)." >&2
+            exit 1
+        fi
+        if [[ -e "$dest" && ! -f "$dest" ]]; then
+            echo "Refusing to overwrite a non-file config destination: $dest." >&2
+            exit 1
+        fi
+    done
+fi
+
 mkdir -p "$AGENT_DIR/extensions" "$AGENT_DIR/configs"
 INSTALLED=()
 
@@ -199,7 +224,7 @@ else
             echo "  ! no config for $extension in $REPO_DIR/configs (skipped)" >&2
             continue
         fi
-        if [[ -e "$dest" && "$FORCE_CONFIGS" -eq 0 ]]; then
+        if [[ "$FORCE_CONFIGS" -eq 0 && ( -e "$dest" || -L "$dest" ) ]]; then
             echo "  → $dest (exists, keeping it)"
             continue
         fi
