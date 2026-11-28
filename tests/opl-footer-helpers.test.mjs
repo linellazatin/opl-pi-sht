@@ -459,6 +459,47 @@ test("idle cache-warm usage entries are part of the session cost and tokens", ()
   assert.equal(facts.branchPrompts, 0, "a usage entry is not a prompt");
 });
 
+test("billed compactions and branch summaries count toward current-branch usage", () => {
+  const branch = [
+    { type: "compaction", usage: { input: 90, output: 10, cacheRead: 20, cacheWrite: 5, cost: { total: 0.08 } } },
+    { type: "branch_summary", usage: { input: 40, output: 4, cacheRead: 2, cost: { total: 0.02 } } },
+    { type: "compaction" },
+    { type: "branch_summary", usage: null },
+  ];
+  const facts = deriveBranchFacts(branch, "k", { contextWindow: 200000, needsEstimate: false, projectedMessages: undefined });
+  assert.deepEqual(facts.usageStats, { input: 130, output: 14, cacheRead: 22, cacheWrite: 5, cost: 0.1 });
+  assert.equal(facts.branchApiCalls, 0);
+  assert.equal(facts.branchCompactions, 2);
+});
+
+test("tool results add billed usage without changing the API-call count", () => {
+  const assistant = {
+    type: "message",
+    message: {
+      role: "assistant", stopReason: "toolUse",
+      usage: { input: 100, output: 10, cacheRead: 7, cacheWrite: 1, cost: { total: 0.02 } },
+      content: [{ type: "toolCall", id: "c1", name: "codemode", arguments: {} }],
+    },
+  };
+  const warm = {
+    type: "usage", kind: "cache_warm",
+    usage: { input: 40, output: 2, cacheRead: 20, cacheWrite: 0, cost: { total: 0.01 } },
+  };
+  const tool = {
+    type: "message",
+    message: {
+      role: "toolResult", toolName: "codemode", isError: true,
+      usage: { input: 4, output: 30, imageOutput: 24, reasoning: 6, cacheRead: 0, cacheWrite: 0, cost: { total: 0.08 } },
+    },
+  };
+  const plainTool = { type: "message", message: { role: "toolResult", toolName: "read" } };
+  const facts = deriveBranchFacts([assistant, warm, tool, plainTool], "k", { contextWindow: 200000, needsEstimate: false, projectedMessages: undefined });
+
+  assert.deepEqual(facts.usageStats, { input: 144, output: 42, cacheRead: 27, cacheWrite: 1, cost: 0.11 });
+  assert.equal(facts.branchApiCalls, 2, "one tool result can aggregate several model requests");
+  assert.equal(facts.branchToolCalls, 1, "tool calls are counted at the assistant message, not again at the result");
+});
+
 test("usage entries with missing or partial fields read as zero", () => {
   for (const broken of [{ type: "usage" }, { type: "usage", usage: {} }, { type: "usage", usage: { cost: {} } }]) {
     const facts = deriveBranchFacts([broken], "k", { contextWindow: 200000, needsEstimate: false, projectedMessages: undefined });

@@ -13,7 +13,7 @@ import { scoreReasoning } from "../extensions/opl-simplebench/scoring";
 import { REASONING_TESTS, MULTISTEP_INSTRUCTION } from "../extensions/opl-simplebench/tests";
 import { CODING_LITE_TASKS, createCodingTaskDir, resolveCodingPath, runCodingTask, runCodingVerifier, type CodingTaskFixture } from "../extensions/opl-simplebench/coding";
 import { INHERITED_KEYS, scrubbedEnv } from "../extensions/opl-simplebench/util/exec-env";
-import { detectProvider } from "../extensions/opl-simplebench/util/providers";
+import { detectProvider, getOllamaBaseUrl } from "../extensions/opl-simplebench/util/providers";
 import { spawnSync } from "node:child_process";
 import { GROUNDED_RESEARCH_TASK_PROMPT, GROUNDED_URBAN_TREES_FIXTURE, isMinimalistResearchHtml, RESEARCH_TASK_PROMPT, runGroundedResearchTask, runResearchArtifactTask, verifyGroundedResearch } from "../extensions/opl-simplebench/research";
 import { applyLlamagputop, applyLlamagputopModelStats, buildServerStats, diffPrometheusMetrics, healthUrl, managementBaseUrl, normalizeLlamagputopStats, normalizeLlamaServerProps, parsePrometheusMetrics, statsUrl } from "../extensions/opl-simplebench/llama-server";
@@ -753,6 +753,68 @@ async function withStoredAuth(entries: Record<string, unknown>, run: () => Promi
 }
 
 const emptyModelsJson = { providers: {} };
+
+for (const [provider, config, url] of [
+  ["openrouter", { apiKey: "fixture-key" }, "https://openrouter.ai/api/v1/chat/completions"],
+  ["local-proxy", { api: "openai-completions", baseUrl: "http://127.0.0.1:9417/v1", apiKey: "fixture-key" }, "http://127.0.0.1:9417/v1/chat/completions"],
+  ["custom-ollama", { api: "ollama", baseUrl: "http://127.0.0.1:9418/v1", apiKey: "fixture-key" }, "http://127.0.0.1:9418/api/chat"],
+] as const) {
+  test(`benchmark requests for ${provider} use the selected endpoint and credential`, async () => {
+    await withStoredAuth({}, async () => {
+      const cwd = process.env.PI_CODING_AGENT_DIR!;
+      fs.mkdirSync(path.join(cwd, "configs"));
+      fs.writeFileSync(path.join(cwd, "configs", "opl-simplebench.json"), '{"testDelayMs":0}');
+      fs.writeFileSync(path.join(cwd, "models.json"), JSON.stringify({ providers: { [provider]: config } }));
+      const requests: [string, string | null][] = [];
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async (input, init) => {
+        requests.push([String(input), new Headers(init?.headers).get("Authorization")]);
+        return new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }], message: { content: "{}" }, done: true }) + "\n");
+      }) as typeof fetch;
+      try {
+        await createBenchmark().testModel("fixture", { cwd, model: { provider, id: "fixture" } }, { allModels: false, writeArtifact: false });
+        assert.ok(requests.length > 1);
+        assert.deepEqual([...new Set(requests.map(request => JSON.stringify(request)))], [JSON.stringify([url, "Bearer fixture-key"])]);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+  });
+}
+
+test("benchmark refuses a selected provider without a supported endpoint", async () => {
+  await withStoredAuth({}, async () => {
+    const cwd = process.env.PI_CODING_AGENT_DIR!;
+    fs.mkdirSync(path.join(cwd, "configs"));
+    fs.writeFileSync(path.join(cwd, "configs", "opl-simplebench.json"), '{"testDelayMs":0}');
+    fs.writeFileSync(path.join(cwd, "models.json"), '{"providers":{"unknown-proxy":{"apiKey":"fixture-key"},"unknown-native":{"api":"ollama","apiKey":"fixture-key"}}}');
+    const originalFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = (async () => { requests++; throw new Error("unexpected request"); }) as typeof fetch;
+    try {
+      const bench = createBenchmark();
+      for (const provider of ["unknown-proxy", "unknown-native"]) {
+        await assert.rejects(bench.testModel("fixture", { cwd, model: { provider, id: "fixture" } }, { allModels: false, writeArtifact: false }), new RegExp(`${provider}.*endpoint`, "i"));
+      }
+      assert.equal(requests, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+test("the default Ollama URL preserves an explicitly configured HTTPS scheme", async () => {
+  await withStoredAuth({}, async () => {
+    const previous = process.env.OLLAMA_HOST;
+    process.env.OLLAMA_HOST = "https://ollama.example.test:8443";
+    try {
+      assert.equal(getOllamaBaseUrl(), "https://ollama.example.test:8443");
+    } finally {
+      if (previous === undefined) delete process.env.OLLAMA_HOST;
+      else process.env.OLLAMA_HOST = previous;
+    }
+  });
+});
 
 test("stored credentials are resolved by Pi instead of sent as reference text", async () => {
   await withStoredAuth({ openrouter: { type: "api_key", key: "!op read op://private/openrouter" } }, async () => {

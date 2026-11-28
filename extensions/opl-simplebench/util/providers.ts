@@ -13,7 +13,7 @@ import { debugLog } from "./debug";
 /** Minimal shape of Pi's extension context that provider detection reads. Keeps this module
  *  standalone instead of importing a Pi type the extension host resolves at load time. */
 interface PiExtensionContext {
-  model?: { provider?: string; id?: string };
+  model?: { provider?: string; id?: string; api?: string; baseUrl?: string };
   /** Pi's credential resolver, present on every host from the 0.87.0 compatibility floor up. */
   modelRegistry?: {
     getApiKeyAndHeaders?(model: unknown): Promise<{ ok?: boolean; apiKey?: string }>;
@@ -162,8 +162,8 @@ export interface PiModelEntry {
 // In-Memory Cache (TTL-based)
 // ============================================================================
 
-let _modelsJsonCache: { data: PiModelsJson; ts: number } | null = null;
-let _ollamaBaseUrlCache: { data: string; ts: number } | null = null;
+let _modelsJsonCache: { file: string; data: PiModelsJson; ts: number } | null = null;
+let _ollamaBaseUrlCache: { file: string; data: string; ts: number } | null = null;
 const CACHE_TTL_MS = 2000; // 2-second TTL
 
 // ============================================================================
@@ -203,9 +203,9 @@ const CACHE_TTL_MS = 2000; // 2-second TTL
  */
 export function getOllamaBaseUrl(): string {
   const now = Date.now();
-  if (_ollamaBaseUrlCache && now - _ollamaBaseUrlCache.ts < CACHE_TTL_MS) return _ollamaBaseUrlCache.data;
+  const file = modelsJsonPath();
+  if (_ollamaBaseUrlCache?.file === file && now - _ollamaBaseUrlCache.ts < CACHE_TTL_MS) return _ollamaBaseUrlCache.data;
   try {
-    const file = modelsJsonPath();
     if (fs.existsSync(file)) {
       const raw = fs.readFileSync(file, "utf-8");
       const config = JSON.parse(raw) as PiModelsJson;
@@ -213,18 +213,19 @@ export function getOllamaBaseUrl(): string {
       if (baseUrl) {
         // baseUrl is like "https://host/v1" or "http://localhost:11434/v1" — strip /v1
         const result = baseUrl.replace(/\/v1\/?$/, "");
-        _ollamaBaseUrlCache = { data: result, ts: now };
+        _ollamaBaseUrlCache = { file, data: result, ts: now };
         return result;
       }
     }
   } catch (err) { debugLog("ollama", "failed to parse models.json for base URL", err); }
-  if (process.env.OLLAMA_HOST) {
-    const result = `http://${process.env.OLLAMA_HOST.replace(/^https?:\/\//, "")}`;
-    _ollamaBaseUrlCache = { data: result, ts: now };
+  const host = process.env.OLLAMA_HOST;
+  if (host) {
+    const result = (/^https?:\/\//i.test(host) ? host : `http://${host}`).replace(/\/+$/, "");
+    _ollamaBaseUrlCache = { file, data: result, ts: now };
     return result;
   }
   const fallback = "http://localhost:11434";
-  _ollamaBaseUrlCache = { data: fallback, ts: now };
+  _ollamaBaseUrlCache = { file, data: fallback, ts: now };
   return fallback;
 }
 
@@ -249,18 +250,18 @@ export function getOllamaBaseUrl(): string {
  */
 export function readModelsJson(): PiModelsJson {
   const now = Date.now();
-  if (_modelsJsonCache && now - _modelsJsonCache.ts < CACHE_TTL_MS) return _modelsJsonCache.data;
+  const file = modelsJsonPath();
+  if (_modelsJsonCache?.file === file && now - _modelsJsonCache.ts < CACHE_TTL_MS) return _modelsJsonCache.data;
   try {
-    const file = modelsJsonPath();
     if (fs.existsSync(file)) {
       const raw = fs.readFileSync(file, "utf-8");
       const data = JSON.parse(raw) as PiModelsJson;
-      _modelsJsonCache = { data, ts: now };
+      _modelsJsonCache = { file, data, ts: now };
       return data;
     }
   } catch (err) { debugLog("ollama", "failed to read/parse models.json", err); }
   const empty = { providers: {} };
-  _modelsJsonCache = { data: empty, ts: now };
+  _modelsJsonCache = { file, data: empty, ts: now };
   return empty;
 }
 
@@ -545,7 +546,6 @@ export type ProviderKind = "ollama" | "builtin" | "bedrock" | "unknown";
  * @property name - Provider name (e.g. "ollama", "openrouter", "anthropic")
  * @property apiMode - API mode (e.g. "openai-completions", "ollama")
  * @property baseUrl - API base URL
- * @property envKey - Environment variable for API key
  * @property apiKey - Actual API key value (if available)
  */
 export interface ProviderInfo {
@@ -554,7 +554,6 @@ export interface ProviderInfo {
   apiMode?: string;
   baseUrl?: string;
   region?: string;
-  envKey?: string;
   apiKey?: string;
 }
 
@@ -617,11 +616,7 @@ async function resolveStoredAuthKey(ctx: PiExtensionContext): Promise<string | n
 }
 
 /**
- * Detect whether the current model is on an Ollama provider, a built-in
- * provider, or an unknown provider. Uses 3-tier logic:
- *   1. User-defined provider in models.json
- *   2. Known built-in provider
- *   3. Unknown provider
+ * Resolve the selected provider's protocol, endpoint, and credential together.
  *
  * @param ctx - Pi's extension context (from session_start event)
  * @param modelsJson - Optional pre-loaded models.json data (avoids redundant disk read)
@@ -634,76 +629,28 @@ export async function detectProvider(ctx: PiExtensionContext, modelsJson?: PiMod
   const providerName = model.provider || "";
   if (!providerName) return { kind: "unknown", name: "none" };
 
-  // Tier 1: Check if provider is defined in models.json
-  const effectiveModelsJson = modelsJson ?? readModelsJson();
-
-  // Bedrock: AWS SigV4 auth, region taken from the model's baseUrl
+  // Bedrock: AWS SigV4 auth, region taken from the model's baseUrl.
   if (providerName === "amazon-bedrock") {
-    const baseUrl = (model as any).baseUrl || "";
+    const baseUrl = model.baseUrl || "";
     const region = baseUrl.match(/bedrock-runtime\.([a-z0-9-]+)\.amazonaws/)?.[1]
       || process.env.AWS_REGION || "us-east-1";
     return { kind: "bedrock", name: providerName, baseUrl, region, apiKey: "" };
   }
 
-  // Only treat as a user-defined provider if it carries connection config;
-  // entries like openrouter exist in models.json purely for modelOverrides.
-  const cfg = ((effectiveModelsJson.providers || {}) as Record<string, PiProviderConfig | undefined>)[providerName];
-  const hasConnectionConfig = !!(cfg?.baseUrl || cfg?.api || cfg?.apiKey);
-  const userProviderCfg = hasConnectionConfig ? cfg : undefined;
-  if (userProviderCfg) {
-    const baseUrl = userProviderCfg.baseUrl || "";
-    const apiMode = userProviderCfg.api || "";
-    const apiKey = expandEnvVars(userProviderCfg.apiKey || "");
+  const cfg = (modelsJson ?? readModelsJson()).providers?.[providerName];
+  const builtin = Object.hasOwn(BUILTIN_PROVIDERS, providerName) ? BUILTIN_PROVIDERS[providerName] : undefined;
+  const baseUrl = (model.baseUrl || cfg?.baseUrl || builtin?.baseUrl || "").replace(/\/+$/, "");
+  const apiMode = cfg?.api || builtin?.api || model.api;
+  // A loopback address doesn't imply Ollama: LiteLLM and other proxies serve OpenAI there.
+  const isOllama = providerName === "ollama" || apiMode === "ollama" || (!apiMode && baseUrl.endsWith("/api/chat"));
+  if (!baseUrl && providerName !== "ollama") return { kind: "unknown", name: providerName };
 
-    // Check if it's an Ollama provider (user-defined Ollama in models.json)
-    const isOllama = /ollama/i.test(providerName) ||
-      /localhost:\d+/.test(baseUrl) ||
-      /127\.0\.0\.1:\d+/.test(baseUrl) ||
-      /0\.0\.0\.0:\d+/.test(baseUrl) ||
-      /\/api\/chat/.test(baseUrl) ||
-      apiMode === "ollama";
+  let apiKey = expandEnvVars(cfg?.apiKey || "") || (builtin ? process.env[builtin.envKey] || "" : "");
+  if (!apiKey) apiKey = (await resolveStoredAuthKey(ctx)) ?? readAuthJsonKey(providerName);
 
-    if (isOllama) {
-      return { kind: "ollama", name: providerName, apiMode: "ollama", baseUrl, apiKey };
-    }
-
-    // User-defined non-Ollama provider (treat as Ollama-style if it has /api/chat)
-    if (/\/api\/chat/.test(baseUrl)) {
-      return { kind: "ollama", name: providerName, apiMode: "ollama", baseUrl, apiKey };
-    }
-
-    // User-defined provider with custom config — treat as built-in style
-    return {
-      kind: "builtin",
-      name: providerName,
-      apiMode: apiMode || "openai-completions",
-      baseUrl,
-      apiKey,
-    };
+  if (isOllama) {
+    const endpoint = baseUrl ? baseUrl.replace(/\/(?:v1|api\/chat)$/, "") : getOllamaBaseUrl();
+    return { kind: "ollama", name: providerName, apiMode: "ollama", baseUrl: endpoint, apiKey };
   }
-
-  // Tier 2: Check built-in providers
-  const builtin = BUILTIN_PROVIDERS[providerName];
-  if (builtin) {
-    // Key priority: models.json entry -> env var -> Pi's resolved credential. The stored key is
-    // resolved by the host (see resolveStoredAuthKey); the raw file read only backs a context
-    // that has no registry, which is the programmatic test path rather than a Pi session.
-    const userProviderCfg = (effectiveModelsJson.providers || {})[providerName];
-    const apiKeyFromConfig = expandEnvVars(userProviderCfg?.apiKey || "");
-    const apiKeyFromEnv = process.env[builtin.envKey] || "";
-    let apiKey = apiKeyFromConfig || apiKeyFromEnv;
-    if (!apiKey) apiKey = (await resolveStoredAuthKey(ctx)) ?? readAuthJsonKey(providerName);
-    
-    return {
-      kind: "builtin",
-      name: providerName,
-      apiMode: builtin.api,
-      baseUrl: builtin.baseUrl,
-      envKey: builtin.envKey,
-      apiKey,
-    };
-  }
-
-  // Tier 3: Unknown provider
-  return { kind: "unknown", name: providerName };
+  return { kind: "builtin", name: providerName, apiMode: apiMode || "openai-completions", baseUrl, apiKey };
 }

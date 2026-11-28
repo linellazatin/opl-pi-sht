@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "bun:test";
@@ -172,6 +172,38 @@ test("pruneCache trims the oldest bodies until the directory fits the cap", () =
     assert.equal(removed, 2, "two of three 4 KB bodies must go to fit 5 KB");
     assert.ok(!existsSync(join(cacheDir(), "old.json")), "oldest dropped first");
     assert.ok(existsSync(join(cacheDir(), "new.json")), "newest kept");
+  }));
+
+test("pruneCache ignores directories and symlinks when applying the file budget", () =>
+  withAgentDir((dir) => {
+    const nested = join(cacheDir(), "nested.json");
+    const outside = join(dir, "outside.json");
+    const link = join(cacheDir(), "link.json");
+    const spill = join(cacheDir(), "body.json");
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(outside, "outside".repeat(100));
+    symlinkSync(outside, link);
+    writeFileSync(spill, "body");
+    const old = new Date(Date.now() - 5000);
+    utimesSync(nested, old, old);
+    utimesSync(outside, old, old);
+
+    assert.equal(pruneCache(Date.now(), 4), 0);
+    assert.equal(readFileSync(spill, "utf8"), "body");
+    assert.ok(existsSync(nested));
+    assert.ok(existsSync(link));
+  }));
+
+test("a cache path that is not a directory cannot hide an otherwise successful result", () =>
+  withAgentDir(() => {
+    writeFileSync(cacheDir(), "not a directory");
+    const pi = fakePi();
+    const data = fetchBody();
+    storeResult(data.id, data);
+    assert.doesNotThrow(() => persistResult(pi, data));
+    assert.equal(pi.journal[0].data.truncated, true);
+    assert.equal(pi.journal[0].data.file, undefined);
+    assert.equal(getResult(data.id).urls[0].content, data.urls[0].content);
   }));
 
 test("an id that is not a generated id never becomes a path", () =>

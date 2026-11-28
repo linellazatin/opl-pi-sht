@@ -33,6 +33,10 @@ export function configPath(): string {
   return join(getAgentDir(), "configs", "opl-browser.json");
 }
 
+export function isBrowserTimeout(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 2_147_483_647;
+}
+
 export function loadUserConfig(file = configPath()): BrowserConfig {
   let user: Partial<BrowserConfig> = {};
   try {
@@ -44,7 +48,7 @@ export function loadUserConfig(file = configPath()): BrowserConfig {
     headless: user.headless ?? DEFAULT_CONFIG.headless,
     width: user.width ?? DEFAULT_CONFIG.width,
     height: user.height ?? DEFAULT_CONFIG.height,
-    navigationTimeoutMs: user.navigationTimeoutMs ?? DEFAULT_CONFIG.navigationTimeoutMs,
+    navigationTimeoutMs: isBrowserTimeout(user.navigationTimeoutMs) ? user.navigationTimeoutMs : DEFAULT_CONFIG.navigationTimeoutMs,
     previewChars: user.previewChars ?? DEFAULT_CONFIG.previewChars,
     getChars: user.getChars ?? DEFAULT_CONFIG.getChars,
     allowPrivateNetwork: user.allowPrivateNetwork ?? DEFAULT_CONFIG.allowPrivateNetwork,

@@ -47,7 +47,7 @@ The config is cached for five seconds. Changes normally appear automatically; us
 
 ### Layout cost
 
-A row whose segments are all disabled renders nothing: the line and its divider are dropped, so a one-row layout costs two lines (a leading blank plus the row) and a three-row layout still costs six. A segment that throws during render shows `[?]` in its own cell instead of blanking the whole footer, and an unexpected session entry (a message without a `usage` block, for example) reads as zero rather than taking the rows with it. Cost, tokens and API calls also bill Pi's `type: "usage"` entries, which is how idle cache warming (Pi >=1.5.1 `cacheWarming: "idle"`, `kind: "cache_warm"`) is recorded: excluding them would show a cheaper session than Pi itself reports. Branch-derived counters and the context estimate are cached by session, leaf, branch length, context window and whether usage needs estimating. Tree navigation and compaction invalidate the cache; equal-length branches refresh their values and canonical usage removes the estimate marker. Unchanged renders reuse the cached facts.
+A row whose segments are all disabled renders nothing: the line and its divider are dropped, so a one-row layout costs two lines (a leading blank plus the row) and a three-row layout still costs six. A segment that throws during render shows `[?]` in its own cell instead of blanking the whole footer, and an unexpected session entry (a message without a `usage` block, for example) reads as zero rather than taking the rows with it. Branch-derived counters and the context estimate are cached by session, leaf, context window and whether usage needs estimating. Tree navigation and compaction invalidate the cache; equal-length branches refresh their values and canonical usage removes the estimate marker. Unchanged renders reuse the cached facts.
 
 ### Git probing
 
@@ -203,7 +203,9 @@ The `git` segment shows:
 
 ## Session and Performance Statistics
 
-The `session_stats` segment shows prompt, API-call, and model tool-call counts for the current branch, reconstructed from session history so they survive quit/resume. `prompts` counts user messages and `api calls` counts completed assistant responses, so one prompt typically drives many API calls (each tool round trip is one call); `tool calls` counts the tool-call blocks the model emitted.
+Token and cost totals cover the current branch. They include completed assistant replies, standalone usage such as idle cache warming, billed compactions and branch summaries, and billed tool results such as codemode classifier or image calls. Tool usage still counts if the script later fails. Image and reasoning tokens are already included in output tokens.
+
+The `session_stats` segment reconstructs counts from the current branch. `prompts` counts user messages, `api calls` counts completed assistant responses and standalone usage entries, and `tool calls` counts tool-call blocks emitted by the model. Tool results, compactions, and branch summaries can add tokens and cost without increasing the API-call counter.
 
 The `perf_stats` segment shows cumulative session LLM and tool time, average time to first token, output tokens/sec, and cache-hit percentage. The `LLM` figure is followed by the most recent user-prompt-to-completion turnaround time in parentheses, e.g. `LLM 18m 22s (2m 13s)`. This turnaround reflects only fully-settled turns (the `agent_settled` signal, after any retries or compaction), so it stays blank until the first turn completes. All `perf_stats` timing values are ephemeral — they reset each session and are not reconstructed from branch history.
 

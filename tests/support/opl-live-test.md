@@ -87,7 +87,8 @@ Run `npm run test:opl-browser`. Activate `browser` through `load_tools` if neces
 5. Evaluate with an out-of-range explicit index. Expected: an index error, never fallback to another tab.
 6. Navigate to the permanently blocked address used in phase 5. Expected: host-policy denial. Request a screenshot path outside the session project, for example `/tmp/opl-live-test-outside-project.png` on a Unix host. Expected: containment denial and no file creation. Do not capture an actual screenshot by default.
 7. Open another disposable blank page and evaluate `window.close()`. After closure is observed, call a page-scoped action without an index. Expected: selected-page-closed error, not silent retargeting. Recover with `select_page` and an index obtained from `pages`. If closure is asynchronous, establish that it occurred before interpreting the result; do not assume a timing race is a regression.
-8. Close the browser only if this phase created a disposable browser with no pre-existing tabs. Otherwise close only test tabs and restore the original selection. Record cleanup. WebSocket/subresource guards, redirects, DNS-rebinding residuals, screenshot overwrite/symlink protection, and large-result paging are separate coverage areas, not established by these navigation checks.
+8. In an isolated profile only, evaluate `new Promise(() => {})` on a blank page. Cancel once from Pi and repeat with a short `navigationTimeoutMs`. Expect cancellation/timeout errors, invalidated result IDs, and a fresh browser on the next page action.
+9. Close the browser only if this phase created a disposable browser with no pre-existing tabs. Otherwise close only test tabs and restore the original selection. Record cleanup. WebSocket/subresource guards, redirects, DNS-rebinding residuals, screenshot overwrite/symlink protection, and large-result paging are separate coverage areas, not established by these navigation checks.
 
 ## 7. opl-simplebench
 
@@ -95,7 +96,7 @@ Run `npm run test:opl-simplebench`.
 
 1. Activate `simplebench` if allowed. It has no status/discovery tool action; omitting a model normally benchmarks the selected model, so do not call it with empty arguments.
 2. After verifying that current code rejects tags before benchmark work, call `simplebench({ no_artifact: true, tag: "live probe invalid tag" })`. Expected: single-word-tag validation error with no inference, credential lookup, artifact, or generated-code execution.
-3. This proves only live registration and early validation. The suite covers benchmark orchestration and verifier-environment canaries; it does not establish current provider credentials or live inference.
+3. This proves only live registration and early validation. For a routing check without paid inference, benchmark against a disposable OpenAI-compatible server at `127.0.0.1` using a fixture key. Check the request path and bearer header together. The suite does not establish real provider credentials or inference.
 4. Run a real benchmark only with explicit approval for model, suite, cost/runtime, artifact policy, and generated-code risk. Prefer `no_artifact: true` when no files are requested. Coding-lite executes model-authored code under the user's filesystem/network permissions; its environment allowlist is not a sandbox. Do not run `test_all` merely for extension smoke coverage.
 
 ## 8. opl-init
@@ -129,6 +130,7 @@ Run `npm run test:opl-footer`.
 1. Ask whether enabled footer rows remained visible and values updated during the preceding tool calls, without unexpected clipping or blanking. Offer visual-only and unobserved options; do not require segments absent from the operator's layout.
 2. Record the observed fields. During an active run, status need not be `Ready`; that transition happens only after the agent settles. Do not claim post-settle behavior while the current turn is still running.
 3. Do not alter `/configurator`, switch providers, or enable quota endpoints just for a smoke check. Branch/compaction cache invalidation, optional quota refreshes, configuration persistence, empty-row budgets, and fault isolation remain automated-only unless separately exercised with approval.
+4. In a disposable profile, use synthetic usage on a fixture tool result, compaction, and branch summary. Check that current-branch tokens and cost include each without increasing the API-call counter. No paid classifier or image request is needed.
 
 ## Final integration and integrity
 

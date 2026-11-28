@@ -174,7 +174,7 @@ pi.registerCommand("simplebench", {
       ctx.ui.notify("Testing all models — this will take a while...", "info");
       let models: string[];
       try {
-        models = await getOllamaModels();
+        models = await getOllamaModels(providerInfo);
       } catch (err) {
         debugLog("simplebench", "failed to list Ollama models for --all", err);
         ctx.ui.notify("Could not list Ollama models", "error");

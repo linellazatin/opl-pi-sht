@@ -98,6 +98,50 @@ test("an existing user config survives a reinstall, --force-configs replaces it"
 	}
 });
 
+test("copy mode refuses extension links and forced config links before writing", async () => {
+	const previous = fakeRepo();
+	const repo = fakeRepo();
+	const agent = agentDir();
+	const configAgent = agentDir();
+	try {
+		const previousEntry = join(previous, "extensions", "opl-todo", "index.ts");
+		const previousConfig = join(previous, "configs", "opl-todo.json.sample");
+		writeFileSync(previousEntry, "// previous checkout\n");
+		writeFileSync(previousConfig, '{"previous":true}');
+
+		for (const target of [agent, configAgent]) {
+			const env = [["PI_CODING_AGENT_DIR", target]];
+			const linked = await run(previous, env, ["--link", "--only", "opl-todo"]);
+			assert.equal(linked.code, 0, linked.stderr);
+			if (target === configAgent) rmSync(join(target, "extensions", "opl-todo"));
+			const r = await run(repo, env, ["--only", "opl-todo", "--force-configs"]);
+			assert.notEqual(r.code, 0);
+			assert.match(r.stderr, /refus.*symlink/i);
+			assert.equal(readFileSync(previousEntry, "utf8"), "// previous checkout\n");
+			assert.equal(readFileSync(previousConfig, "utf8"), '{"previous":true}');
+			if (target === configAgent) assert.ok(!existsSync(join(target, "extensions", "opl-todo")));
+		}
+	} finally {
+		for (const dir of [previous, repo, agent, configAgent]) rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("copy mode keeps an unforced config link even if its target is missing", async () => {
+	const repo = fakeRepo();
+	const agent = agentDir();
+	try {
+		mkdirSync(join(agent, "configs"));
+		const missing = join(agent, "missing.json");
+		symlinkSync(missing, join(agent, "configs", "opl-todo.json"));
+		const r = await run(repo, [["PI_CODING_AGENT_DIR", agent]], ["--only", "opl-todo"]);
+		assert.equal(r.code, 0, r.stderr);
+		assert.ok(!existsSync(missing));
+		assert.match(r.stdout, /keeping it/);
+	} finally {
+		for (const dir of [repo, agent]) rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("prunes a manifested directory the release no longer ships, and only that one", async () => {
 	const repo = fakeRepo();
 	const agent = agentDir();

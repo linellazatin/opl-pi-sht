@@ -15,6 +15,17 @@
 A portable collection of various Pi coding agent extensions. Repository directories and config files use `opl-`; established Pi-facing commands and tool names stay compatible.
 
 >
+> ### v0.3.7 installer and extension fixes, Pi 1.7 validation
+>
+> - The [checkout installer](#checkout-installer) no longer copies through extension or forced config symlinks. [Simplebench](extensions/opl-simplebench/README.md#provider-authentication) keeps credentials with their configured provider endpoints.
+> - [`opl-browser`](extensions/opl-browser/README.md#configuration) actions honor cancellation and deadlines. [Webaccess](extensions/opl-webaccess/README.md#extension-features) returns results even if cache cleanup fails.
+> - [`opl-footer`](extensions/opl-footer/README.md#session-and-performance-statistics) tokens and cost now include billed tool results, compactions, and branch summaries.
+> - Validated all 12 extensions on Pi `1.7.0`. Rolling CI now tests `~1.7.0`; the `0.87.0` floor is unchanged in this release. The next update will raise it to Pi `1.0.0`.
+>
+> #### Pi 1.7.0 terminal resume
+>
+> Pi 1.7.0 introduced [OSC 7577 terminal resume](https://www.superlogical.com/rex/docs/build/program-resume); Pi 1.6.1 did not have it. On 1.7.0, the reported resume command preserves the agent profile and tool/resource flags but omits `--offline`. If startup must stay offline, resume manually with `pi --offline --session <id>` and repeat your original profile and restriction flags. `--offline` disables startup network operations; it is not a network sandbox.
+>
 > ### v0.3.6 simplebench credential resolution and Pi 1.6.1 re-validation
 >
 > - [`opl-simplebench`](extensions/opl-simplebench/README.md#provider-authentication) resolves stored provider credentials through Pi, so `!command`/`$VAR` keys and OAuth logins arrive as the key Pi would send instead of their reference text; the raw read stays as the no-context fallback.
@@ -24,25 +35,6 @@ A portable collection of various Pi coding agent extensions. Repository director
 >
 > - Restricted default Git branch and remote commands to basic listings; unnamed plans avoid overwrites, and unreadable plan entries are skipped.
 > - Updated rolling host checks to Pi `~1.6.0`, retaining the `0.87.0` floor.
->
-> ### v0.3.4 workflow split and extension hardening
->
-> - CI is now `validate.yml` (every check: typecheck, suite, dependency audit, rolling `~1.5.0` + `0.87.0` floor) plus `release.yml` (tag check, publish, GitHub release), which gates on `validate.yml`.
-> - Small hardening across [`opl-ctxtrim`](extensions/opl-ctxtrim/README.md#scope), [`opl-simplebench`](extensions/opl-simplebench/README.md#amazon-bedrock), [`opl-todo`](extensions/opl-todo/README.md#features), [`opl-browser`](extensions/opl-browser/README.md#extension-features) and [`opl-footer`](extensions/opl-footer/README.md#features): clone only on a trim, typechecked + guarded Bedrock import, single-library TypeBox schema, store cleared on close, and bounded TTFT + leaf-id memoisation.
->
-> ### v0.3.3 pi 1.5.1 + .2 compatibility updates
->
-> - Lockfile pinned to Pi `1.5.2`; updated some extensions per latest release:
-> - [`opl-footer`](extensions/opl-footer/README.md#available-segments) bills idle cache-warm usage entries
-> - [`opl-ctxtrim`](extensions/opl-ctxtrim/README.md#scope) trims tool definitions carried inline by Anthropic threads
-> - [`opl-todo`](extensions/opl-todo/README.md#features) re-mounts its overlay after Pi disposes it (before it gets stale)
-> - character caps no longer split surrogate pairs across [`opl-webaccess`](extensions/opl-webaccess/README.md#extension-features), [`opl-browser`](extensions/opl-browser/README.md#extension-features), [`opl-guardian`](extensions/opl-guardian/README.md#permission-gate), [`opl-simplebench`](extensions/opl-simplebench/README.md#coding-lite) and [`opl-init`](extensions/opl-init/README.md#extension-features)
-> - CI now schedules the rolling host check and gates the resolved version
->
-> ### v0.3.2 compatibility updates
->
-> - `opl-ctxtrim` handles additional OpenAI Responses input declarations.
-> - `opl-questionnaire` expose blocked/question metadata on Pi >=1.5; Pi 0.87.0 remains supported.
 >
 > [CHANGELOG](CHANGELOG.md)
 >
@@ -79,7 +71,7 @@ npx playwright install chromium
 {
   "packages": [
     {
-      "source": "npm:@openlines/opl-pi-sht@0.3.6",
+      "source": "npm:@openlines/opl-pi-sht@0.3.7",
       "extensions": ["extensions/opl-init/index.ts", "extensions/opl-todo/index.ts"]
     }
   ]
@@ -99,7 +91,7 @@ chmod +x install.sh
 PI_CODING_AGENT_DIR=/path/to/.pi/agent ./install.sh --link   # PI_AGENT_DIR is a legacy alias
 ```
 
-Copy mode refreshes extension directories but keeps a config that already exists in the target; pass `--force-configs` to replace it. A config comes from `configs/<name>.json` when the repo carries one, otherwise from the shipped `configs/<name>.json.sample`, so a fresh clone installs defaults instead of silently installing none. What was installed is recorded in `<agent-dir>/extensions/.opl-pi-sht.installed`, and a recorded directory that this release no longer ships is pruned on the next run (`--no-prune` keeps it recorded for later cleanup, and nothing outside the record is ever touched). Failed pruning retains ownership and exits nonzero so the next run can retry; invalid manifest names are ignored. Link mode skips existing destinations without claiming ownership. `--only`/`-o` accepts one or more extension names; selecting `opl-configurator`, `opl-footer`, `opl-input`, or `opl-modes` installs all four: `/configurator` plus the three extensions that share active-mode state. Use `./install.sh --help` for flags. The repository uses standard `.json` only.
+Copy mode refreshes extension directories and keeps existing configs, including dangling config links. `--force-configs` replaces regular config files. Copy mode refuses extension-directory symlinks and forced config symlinks before copying; remove the link itself to switch that destination from link to copy mode. A config comes from `configs/<name>.json` when the repo carries one, otherwise from the shipped `configs/<name>.json.sample`, so a fresh clone installs defaults instead of silently installing none. What was installed is recorded in `<agent-dir>/extensions/.opl-pi-sht.installed`, and a recorded directory that this release no longer ships is pruned on the next run (`--no-prune` keeps it recorded for later cleanup, and nothing outside the record is ever touched). Failed pruning retains ownership and exits nonzero so the next run can retry; invalid manifest names are ignored. Link mode skips existing destinations without claiming ownership. `--only`/`-o` accepts one or more extension names; selecting `opl-configurator`, `opl-footer`, `opl-input`, or `opl-modes` installs all four: `/configurator` plus the three extensions that share active-mode state. Use `./install.sh --help` for flags. The repository uses standard `.json` only.
 
 ## Extensions
 
@@ -259,12 +251,21 @@ A Pi package (npm or Git) still needs the one-time `npx playwright install chrom
 npm test
 ```
 
-`npm run test:shared` runs the cross-extension checks: agent-directory resolution, parity of the duplicated host and git guards, installer, package metadata, and the `globalThis` seams between `opl-modes`, `opl-footer`, `opl-input` and `opl-configurator`. `npm run typecheck` runs `tsc` in strict mode over extension sources and is separate from `npm test`. Release validation uses `npm ci`, strict typechecking and the full suite; package tests exercise npm packing to ship the root changelog and exclude live configs, and host tests parse versioned notes from the actual tarball. Run one extension suite with `npm run test:opl-<name>` for `browser`, `configurator`, `footer`, `guardian`, `init`, `input`, `modes`, `questionnaire`, `todo`, `webaccess`, `simplebench`, or `ctxtrim`. `npm run test:pi-host` uses the Pi build this machine actually runs (the installed managed release, falling back to the `>=0.87.0` devDependency when none is present) through the shared resolver in `tests/support/pi-host.mjs`, which the pi-tui marker test uses too, and its real extension loader to load every entrypoint and assert no loader errors. On Pi >=1.2.0 it also checks custom/user `before_agent_start` events, busy-during-start semantics and mode-prompt persistence after real file-tool execution, using isolated fixtures and synthetic model responses; those host-specific cases are skipped on older Pi. It also validates every registered extension tool through the selected host's coercing validator, pins the host's own Bash argument normalization (arrays rejected, scalars stringified, transcript arguments untouched), checks real Responses converter declarations against the loaded ctxtrim handler on Pi >=1.4, and asserts that Pi >=1.5.1 drains the extension overlay registry that `opl-todo` depends on; each host-gated case is skipped on older hosts, while portable payload tests still run. Every helper, functional, and selected-entrypoint smoke check uses Bun's named-test reporter; output includes per-test status, timings, and pass/fail totals. Functional tests cover deterministic helpers where practical; smoke tests bundle entrypoints and parse config. Smoke tests do not exercise live TUI behavior or provider credentials; functional tests include local HTTP and PDF extraction fixtures.
+- `npm run typecheck`: separate from `npm test`; runs strict `tsc` on extension sources.
+- `npm run test:shared`: agent-directory resolution, duplicated host/git guard parity, installer, package metadata, and `globalThis` integration across `opl-modes`, `opl-footer`, `opl-input`, and `opl-configurator`.
+- `npm run test:opl-<name>`: `browser`, `configurator`, `footer`, `guardian`, `init`, `input`, `modes`, `questionnaire`, `todo`, `webaccess`, `simplebench`, or `ctxtrim`.
+- `npm run test:pi-host`: loads every entrypoint without errors through Pi’s real loader. It shares `tests/support/pi-host.mjs` with the pi-tui marker test and prefers the managed install, falling back to the devDependency (Pi `>=0.87.0`).
 
-Release tags must match `package.json` as `v<version>`. The release workflow publishes to npm before creating the GitHub release. If npm publication succeeds but GitHub release creation fails, verify the published version and create the GitHub release separately rather than republishing the same npm version.
+Bun reports named helper, functional, and smoke tests with per-test status, timings, and pass/fail totals. Functional tests use deterministic helpers where practical and include local HTTP and PDF extraction fixtures. Smoke tests bundle entrypoints and parse config; they do not test live TUI behavior or provider credentials. Package tests pack the npm tarball to check that it includes the root changelog and excludes live configs; host tests parse versioned notes from that tarball.
 
-CI runs strict typechecking and the suite against the committed lockfile, and a `hosts` matrix whose `floor` leg pins Pi `0.87.0` and whose `current` leg resolves `pi-coding-agent`, `pi-tui` and `pi-ai` from `~1.6.0`. The rolling leg ignores the lockfile for range resolution, fails when the resolved host is older than the verified `1.6.0` minimum, writes all three resolved versions to the step summary, disables managed-install discovery and requires the loader to use its selected devDependency. The tilde range selects stable releases >=1.6.0 and <1.7.0, so only 1.6 patches are followed, not later minor releases or every version in that range; patches may still regress extension behavior, so a green run is evidence for its resolved versions, not a blanket compatibility promise. Keep the locked `baseline` job for reproducibility. The workflow also runs weekly and on demand, so a new Pi release is caught without waiting for a push.
+Host tests use Pi’s coercing validator on every registered tool and check Bash normalization: arrays rejected, scalars stringified, transcript arguments unchanged. Portable payload tests run on all hosts; these checks require newer versions:
 
-Workflows are split in two: `validate.yml` owns every check (typecheck, suite, dependency audit, the host matrix) and is callable, while `release.yml` is tag-triggered and runs nothing but the tag check, changelog extraction, `npm publish` and the GitHub release, gated on `needs: validate`. Because `validate.yml` does not trigger on tags, a release run executes the suite exactly once, on the tagged commit.
+- Pi `>=1.2.0`: custom/user `before_agent_start`, busy-during-start behavior, and mode-prompt persistence after real file-tool execution, using isolated fixtures and synthetic model responses.
+- Pi `>=1.4`: real Responses converter declarations through the loaded ctxtrim handler.
+- Pi `>=1.5.1`: overlay-registry cleanup that `opl-todo` relies on.
 
-For agents/models testing extensions in a running Pi session, follow the [live-test instructions](tests/support/opl-live-test.md): one extension per phase, safe tool probes, operator-assisted UI checks, and separate reporting of live observations, automated coverage, and unverified behavior.
+Callable `validate.yml` owns all CI checks: `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. CI tests the lockfile (Pi `1.5.2`), the `0.87.0` floor, and rolling `~1.7.0`. Without the lockfile, the rolling job resolves `pi-coding-agent`, `pi-tui`, and `pi-ai`, requires Pi `>=1.7.0`, reports all three versions, and verifies devDependency use instead of a managed install. Scheduled and manual runs pick up `1.7.x` patches; later minors require an update.
+
+On tags, `release.yml` calls validation via `needs: validate`, then checks that `v<version>` matches `package.json`, extracts the changelog, runs `npm publish`, and creates the GitHub release. `validate.yml` has no tag trigger, so validation runs once on the tagged commit. If GitHub release creation fails after publication, verify the npm version and create the GitHub release separately; do not republish.
+
+For agents testing a running Pi session, see the [live-test instructions](tests/support/opl-live-test.md): one extension per phase, safe tool probes, operator-assisted UI checks, and separate reporting for live observations, automated coverage, and unverified behavior.
