@@ -87,7 +87,8 @@ Run `npm run test:opl-browser`. Activate `browser` through `load_tools` if neces
 5. Evaluate with an out-of-range explicit index. Expected: an index error, never fallback to another tab.
 6. Navigate to the permanently blocked address used in phase 5. Expected: host-policy denial. Request a screenshot path outside the session project, for example `/tmp/opl-live-test-outside-project.png` on a Unix host. Expected: containment denial and no file creation. Do not capture an actual screenshot by default.
 7. Open another disposable blank page and evaluate `window.close()`. After closure is observed, call a page-scoped action without an index. Expected: selected-page-closed error, not silent retargeting. Recover with `select_page` and an index obtained from `pages`. If closure is asynchronous, establish that it occurred before interpreting the result; do not assume a timing race is a regression.
-8. Close the browser only if this phase created a disposable browser with no pre-existing tabs. Otherwise close only test tabs and restore the original selection. Record cleanup. WebSocket/subresource guards, redirects, DNS-rebinding residuals, screenshot overwrite/symlink protection, and large-result paging are separate coverage areas, not established by these navigation checks.
+8. In an isolated profile only, evaluate `new Promise(() => {})` on a blank page. Cancel once from Pi and repeat with a short `navigationTimeoutMs`. Expect cancellation/timeout errors, invalidated result IDs, and a fresh browser on the next page action.
+9. Close the browser only if this phase created a disposable browser with no pre-existing tabs. Otherwise close only test tabs and restore the original selection. Record cleanup. WebSocket/subresource guards, redirects, DNS-rebinding residuals, screenshot overwrite/symlink protection, and large-result paging are separate coverage areas, not established by these navigation checks.
 
 ## 7. opl-simplebench
 

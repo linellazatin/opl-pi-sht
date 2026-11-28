@@ -26,10 +26,11 @@ export default function (pi: ExtensionAPI) {
   const cfg = loadUserConfig();
 
   pi.on("session_shutdown", async () => {
-    await closeBrowser();
-    // Page snapshots are only re-fetchable while the browser that produced them
-    // is alive; honor the "expires on browser close" contract for the whole store.
-    STORE.clear();
+    try {
+      await closeBrowser();
+    } finally {
+      STORE.clear();
+    }
   });
 
   pi.registerTool({
@@ -53,14 +54,15 @@ export default function (pi: ExtensionAPI) {
       path: Type.Optional(Type.String({ description: "screenshot: output file path" })),
       fullPage: Type.Optional(Type.Boolean({ description: "screenshot: capture full scrollable page" })),
       index: Type.Optional(Type.Number({ description: "page-scoped actions: act on this page index instead of the selected one (see pages)" })),
-      timeoutMs: Type.Optional(Type.Number({ description: "wait_for: timeout in ms" })),
+      timeoutMs: Type.Optional(Type.Number({ description: "wait_for: positive integer deadline in ms" })),
       width: Type.Optional(Type.Number({ description: "resize: viewport width" })),
       height: Type.Optional(Type.Number({ description: "resize: viewport height" })),
       responseId: Type.Optional(Type.String({ description: "get: id from a previous large result" })),
       offset: Type.Optional(Type.Number({ description: "get: character offset to continue a truncated retrieval" })),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const p = params as BrowserParams & { responseId?: string; offset?: number };
+      if (signal?.aborted) return err("browser action cancelled");
 
       if (p.action === "get") {
         if (!p.responseId) return err("get requires responseId");
@@ -80,14 +82,10 @@ export default function (pi: ExtensionAPI) {
 
       let result;
       try {
-        result = await runAction(p, cfg, ctx.cwd);
+        result = await runAction(p, cfg, ctx.cwd, signal, () => STORE.clear());
       } catch (e) {
         return err(`browser ${p.action}: ${e instanceof Error ? e.message : String(e)}`);
       }
-      // Closing the browser invalidates every stored page snapshot, so the
-      // "expires on browser close" message stays truthful even for a mid-session
-      // `action:close` (session_shutdown handles the remaining case).
-      if (p.action === "close") STORE.clear();
 
       // Defensive: never let a missing/invalid action text crash the size gate.
       const text = String(result.text ?? "");
@@ -96,8 +94,12 @@ export default function (pi: ExtensionAPI) {
       if (text.length <= cfg.previewChars) {
         return { content: [{ type: "text", text }], details: result.file ? { file: result.file } : {} };
       }
-      const id = store(p.action, text);
       const preview = previewText(text, cfg.previewChars);
+      // A queued close may reset the browser before this completed action publishes its preview.
+      if (!result.isCurrent()) {
+        return { content: [{ type: "text", text: `${preview}\n\n… truncated. Browser closed; full result no longer available.` }], details: {} };
+      }
+      const id = store(p.action, text);
       return {
         content: [{ type: "text", text: `${preview}\n\n… truncated. Full result via action:get responseId: ${id}` }],
         details: { responseId: id, action: p.action, chars: text.length },

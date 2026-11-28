@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { resolvePageIndex, indexAfterClose, runAction, closeBrowser } from "../extensions/opl-browser/browser.ts";
 import { createRequire } from "node:module";
 import { DEFAULT_CONFIG } from "../extensions/opl-browser/config.ts";
+import browserExtension from "../extensions/opl-browser/index.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const browserSrc = readFileSync(join(root, "extensions/opl-browser/browser.ts"), "utf-8");
@@ -87,10 +88,11 @@ async function driver(onNewPage = () => {}) {
       return page;
     },
   };
-  chromium.launch = async () => ({ newContext: async () => context, close: async () => {} });
-  const act = (params, cfg = DEFAULT_CONFIG) => runAction(params, cfg, root);
+  let closes = 0;
+  chromium.launch = async () => ({ newContext: async () => context, close: async () => { closes++; await context.close(); } });
+  const act = (params, cfg = DEFAULT_CONFIG, signal) => runAction(params, cfg, root, signal);
   await act({ action: "pages" });
-  return { pages, act, dispose: async () => { await closeBrowser(); chromium.launch = launch; } };
+  return { pages, act, get closes() { return closes; }, dispose: async () => { await closeBrowser(); chromium.launch = launch; } };
 }
 
 test("externally closing the selected page requires explicit recovery", async () => {
@@ -157,6 +159,102 @@ test("a new page closing during validation fails instead of reporting index -1",
     await assert.rejects(() => h.act({ action: "evaluate", script: "window.name" }), /closed/);
     await h.act({ action: "select_page", index: 0 });
     assert.equal((await h.act({ action: "evaluate", script: "window.name" })).text, "page-0");
+  } finally { await h.dispose(); }
+});
+
+test("aborting an active tool action closes the browser, invalidates results and releases the queue", async () => {
+  const h = await driver();
+  let tool;
+  browserExtension({ on() {}, registerTool(value) { tool = value; } });
+  const invoke = (params, signal) => tool.execute("fixture", params, signal, undefined, { cwd: root });
+  let fallback;
+  try {
+    h.pages[0].evaluate = async () => "a".repeat(100_000);
+    const preview = await invoke({ action: "evaluate", script: "fixture" });
+    assert.ok(preview.details.responseId);
+    const { promise: started, resolve: start } = Promise.withResolvers();
+    h.pages[0].evaluate = () => new Promise(resolve => { fallback = setTimeout(resolve, 150, "late result"); start(); });
+    const controller = new AbortController();
+    const pending = invoke({ action: "evaluate", script: "fixture" }, controller.signal);
+    await started;
+    const close = h.act({ action: "close" });
+    controller.abort();
+    const [result, closed] = await Promise.all([pending, close]);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /cancelled/i);
+    assert.match(closed.text, /closed/i);
+    assert.equal(h.closes, 1);
+    assert.equal((await invoke({ action: "get", responseId: preview.details.responseId })).isError, true);
+    assert.match((await h.act({ action: "pages" })).text, /\[0\]/);
+  } finally { clearTimeout(fallback); await h.dispose(); }
+}, 1000);
+
+test("an action aborted while queued never runs or interrupts the active browser", async () => {
+  const h = await driver();
+  const { promise: started, resolve: start } = Promise.withResolvers();
+  const { promise: finished, resolve: finish } = Promise.withResolvers();
+  const controller = new AbortController();
+  const fallback = setTimeout(finish, 150, "late result");
+  try {
+    h.pages[0].evaluate = () => { start(); return finished; };
+    const active = h.act({ action: "evaluate", script: "fixture" });
+    await started;
+    const queued = h.act({ action: "new_page" }, DEFAULT_CONFIG, controller.signal);
+    controller.abort();
+    await assert.rejects(queued, /cancelled/i);
+    assert.equal(h.closes, 0);
+    finish("done");
+    assert.equal((await active).text, "done");
+    await h.act({ action: "pages" });
+    assert.equal(h.pages.length, 1);
+  } finally { clearTimeout(fallback); finish("cleanup"); await h.dispose(); }
+}, 1000);
+
+test("an evaluation deadline releases the queue even if evaluate has no Playwright timeout", async () => {
+  const h = await driver();
+  let fallback;
+  try {
+    h.pages[0].evaluate = () => new Promise(resolve => { fallback = setTimeout(resolve, 150, "late result"); });
+    await assert.rejects(h.act({ action: "evaluate", script: "fixture" }, { ...DEFAULT_CONFIG, navigationTimeoutMs: 30 }), /timed out.*30 ms/i);
+    assert.equal(h.closes, 1);
+    assert.match((await h.act({ action: "pages" })).text, /\[0\]/);
+  } finally { clearTimeout(fallback); await h.dispose(); }
+}, 1000);
+
+test("a Chromium launch that finishes after cancellation is closed without replacing the new browser", async () => {
+  const h = await driver();
+  const launch = chromium.launch;
+  const { promise: starting, resolve: start } = Promise.withResolvers();
+  const { promise: delayed, resolve: finish } = Promise.withResolvers();
+  const { promise: retired, resolve: retire } = Promise.withResolvers();
+  const controller = new AbortController();
+  try {
+    await h.act({ action: "close" });
+    chromium.launch = () => { start(); return delayed; };
+    const pending = h.act({ action: "pages" }, DEFAULT_CONFIG, controller.signal);
+    await starting;
+    controller.abort();
+    await assert.rejects(pending, /cancelled/);
+    chromium.launch = launch;
+    assert.match((await h.act({ action: "pages" })).text, /\[0\]/);
+    finish({ newContext: () => assert.fail("retired launch must not initialize a context"), close: async () => { retire(); } });
+    await retired;
+    assert.equal((await h.act({ action: "evaluate", script: "fixture" })).text, "page-1");
+  } finally { await h.dispose(); }
+}, 1000);
+
+test("closing after a queued large result does not leave that result retrievable", async () => {
+  const h = await driver();
+  let tool;
+  browserExtension({ on() {}, registerTool(value) { tool = value; } });
+  const invoke = (params) => tool.execute("fixture", params, undefined, undefined, { cwd: root });
+  try {
+    h.pages[0].evaluate = async () => "a".repeat(100_000);
+    const [result, closed] = await Promise.all([invoke({ action: "evaluate", script: "fixture" }), invoke({ action: "close" })]);
+    assert.match(closed.content[0].text, /closed/i);
+    const id = result.details.responseId;
+    if (id) assert.equal((await invoke({ action: "get", responseId: id })).isError, true);
+    else assert.match(result.content[0].text, /full result no longer available/);
   } finally { await h.dispose(); }
 });
 

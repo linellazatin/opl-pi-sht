@@ -1,13 +1,16 @@
 import { chromium, type Browser, type BrowserContext, type Page, type Route, type ConsoleMessage } from "playwright";
 import { extractMarkdown } from "./extract.js";
 import { assertSafeHttpUrl, decideSubresource, discardEmptyFile, safeScreenshotPath, type HttpUrlOptions } from "./validate.js";
-import type { BrowserConfig } from "./config.js";
+import { DEFAULT_CONFIG, isBrowserTimeout, type BrowserConfig } from "./config.js";
 
-// ponytail: single module-level Chromium instance reused across tool calls.
-// One browser per session is enough; add contexts only if parallel isolation matters.
-let browser: Browser | null = null;
-let context: BrowserContext | null = null;
-let selectedPage: Page | null = null;
+// Every action captures its own browser state. Late Playwright replies from a
+// cancelled action must not publish pages into a subsequently launched browser.
+interface BrowserState {
+  browser?: Browser;
+  context?: BrowserContext;
+  selectedPage?: Page;
+}
+let current: BrowserState = {};
 
 const consoleBuf = new WeakMap<Page, string[]>();
 const networkBuf = new WeakMap<Page, string[]>();
@@ -45,32 +48,36 @@ function track(page: Page, cfg: BrowserConfig): void {
   });
 }
 
-async function ensure(cfg: BrowserConfig): Promise<BrowserContext> {
-  if (context) return context;
-  browser = await chromium.launch({ headless: cfg.headless });
-  const created = await browser.newContext({
-    viewport: { width: cfg.width, height: cfg.height },
-    // Playwright documents that routing does not see requests a service worker already
-    // intercepted, so a worker would be a hole in the guard rather than another client of it.
-    serviceWorkers: "block",
-  });
-  // Install the guards before publishing the module-level context: if registration fails, the tool
-  // must not keep browsing through a context whose host guard is missing or only half installed.
-  try {
-    const wsGuarded = await installGuard(created, guardOf(cfg));
-    if (!wsGuarded) console.warn("[opl-browser] this build cannot intercept page WebSockets, so ws:// and wss:// from the page are unguarded");
-  } catch (err) {
-    await created.close().catch(() => {});
+async function ensure(state: BrowserState, cfg: BrowserConfig): Promise<BrowserContext> {
+  if (state.context) return state.context;
+  const browser = await chromium.launch({ headless: cfg.headless, timeout: cfg.navigationTimeoutMs });
+  if (state !== current) {
+    // The action was cancelled before launch returned a handle to close.
     await browser.close().catch(() => {});
-    browser = null;
-    context = null;
-    throw new Error(`cannot enforce the network host guard in this browser build: ${err instanceof Error ? err.message : err}`);
+    throw new Error("browser action cancelled during launch");
   }
-  context = created;
-  const page = await context.newPage();
-  track(page, cfg);
-  selectedPage = page;
-  return context;
+  state.browser = browser;
+  try {
+    const created = await browser.newContext({
+      viewport: { width: cfg.width, height: cfg.height },
+      // Routing does not see requests that a service worker already intercepted.
+      serviceWorkers: "block",
+    });
+    // Never publish a context before both network guards are installed.
+    const wsGuarded = await installGuard(created, guardOf(cfg)).catch((err: unknown) => {
+      throw new Error(`cannot enforce the network host guard in this browser build: ${err instanceof Error ? err.message : err}`);
+    });
+    if (!wsGuarded) console.warn("[opl-browser] this build cannot intercept page WebSockets, so ws:// and wss:// from the page are unguarded");
+    if (state !== current) throw new Error("browser action cancelled during setup");
+    const page = await created.newPage();
+    track(page, cfg);
+    state.selectedPage = page;
+    state.context = created;
+    return created;
+  } catch (err) {
+    await resetBrowser(state);
+    throw err;
+  }
 }
 
 /** Which page an action acts on. A stale or out-of-range selection is an error, never a silent
@@ -97,8 +104,8 @@ export function indexAfterClose(active: number, closed: number, count: number): 
 }
 
 /** The page for the current action: an explicit `index` argument wins, otherwise the selection. */
-function pageAt(requested?: number): Page {
-  const pages = context!.pages();
+function pageAt(context: BrowserContext, selectedPage: Page | undefined, requested?: number): Page {
+  const pages = context.pages();
   const active = selectedPage ? pages.indexOf(selectedPage) : -1;
   if (requested === undefined && active < 0 && pages.length > 0) {
     throw new Error("selected page closed; use `select_page` or `new_page` to select another document");
@@ -268,25 +275,59 @@ function serialize<T>(task: () => Promise<T>): Promise<T> {
  *  directory: a screenshot
  *  name that arrives from the model has to be contained against the project the user is in, and
  *  the harness working directory is not that directory. */
-export function runAction(p: BrowserParams, cfg: BrowserConfig, cwd: string): Promise<BrowserActionResult> {
-  return serialize(() => runActionInternal(p, cfg, cwd));
+export async function runAction(p: BrowserParams, cfg: BrowserConfig, cwd: string, signal?: AbortSignal, onReset?: () => void): Promise<BrowserActionResult & { isCurrent(): boolean }> {
+  const timeout = p.action === "wait_for" && p.timeoutMs !== undefined ? p.timeoutMs : cfg.navigationTimeoutMs;
+  if (!isBrowserTimeout(timeout)) throw new Error("timeout must be a positive integer in milliseconds (max 2147483647)");
+  return runQueued(timeout, signal, onReset, async (state) => {
+    const isCurrent = () => state === current;
+    if (p.action === "close") {
+      await resetBrowser(state, onReset);
+      return { text: "Browser closed.", isCurrent };
+    }
+    return { ...await runActionInternal(state, p, cfg, cwd), isCurrent };
+  });
 }
 
-async function runActionInternal(p: BrowserParams, cfg: BrowserConfig, cwd: string): Promise<BrowserActionResult> {
-  if (p.action === "close") {
-    await closeBrowserInternal();
-    return { text: "Browser closed." };
-  }
+function runQueued<T>(timeout: number, signal: AbortSignal | undefined, onReset: (() => void) | undefined, task: (state: BrowserState) => Promise<T>): Promise<T> {
+  const cancelled = new Error("browser action cancelled");
+  if (signal?.aborted) return Promise.reject(cancelled);
 
-  const ctx = await ensure(cfg);
-  const boundPage = PAGE_BOUND_ACTIONS.has(p.action) ? pageAt(p.index) : null;
+  let active: BrowserState | undefined;
+  let reject!: (error: Error) => void;
+  const interrupted = new Promise<never>((_, fail) => { reject = fail; });
+  const interrupt = (error: Error) => {
+    if (active) void resetBrowser(active, onReset);
+    reject(error);
+  };
+  const abort = () => interrupt(cancelled);
+  signal?.addEventListener("abort", abort, { once: true });
+  const queued = serialize(async () => {
+    // Queued callers can abort promptly without closing the browser used by the active one.
+    if (signal?.aborted) throw cancelled;
+    const state = active = current;
+    const timer = setTimeout(() => interrupt(new Error(`browser action timed out after ${timeout} ms`)), timeout);
+    try {
+      return await Promise.race([task(state), interrupted]);
+    } finally {
+      active = undefined;
+      clearTimeout(timer);
+    }
+  });
+  return Promise.race([queued, interrupted]).finally(() => signal?.removeEventListener("abort", abort));
+}
+
+async function runActionInternal(state: BrowserState, p: BrowserParams, cfg: BrowserConfig, cwd: string): Promise<BrowserActionResult> {
+  const ctx = await ensure(state, cfg);
+  if (state !== current) throw new Error("browser action cancelled during setup");
+  const boundPage = PAGE_BOUND_ACTIONS.has(p.action) ? pageAt(ctx, state.selectedPage, p.index) : null;
   const target = () => {
     if (!boundPage || boundPage.isClosed()) throw new Error("target page closed; select another document before retrying");
     return boundPage;
   };
   // A page can only have been landed on a blocked host through a path the route handler never
   // saw (redirect chain, history, script). Re-check before touching or reading it.
-  if (PAGE_BOUND_ACTIONS.has(p.action)) await assertFrameTargetsSafe(target(), guardOf(cfg));
+  if (boundPage) await assertFrameTargetsSafe(target(), guardOf(cfg));
+  if (state !== current) throw new Error("browser action cancelled during frame validation");
 
   switch (p.action) {
     case "navigate": {
@@ -384,7 +425,7 @@ async function runActionInternal(p: BrowserParams, cfg: BrowserConfig, cwd: stri
       return { text: `Condition met` };
     }
     case "pages": {
-      const list = ctx.pages().map((pg, i) => `${pg === selectedPage ? "*" : " "} [${i}] ${pg.url()}`);
+      const list = ctx.pages().map((pg, i) => `${pg === state.selectedPage ? "*" : " "} [${i}] ${pg.url()}`);
       return { text: list.join("\n") || "(no pages)" };
     }
     case "new_page": {
@@ -393,30 +434,30 @@ async function runActionInternal(p: BrowserParams, cfg: BrowserConfig, cwd: stri
       // Select the page that was actually created; `pages()` order is creation order but a popup
       // from another page can land in the same tick, so ask instead of assuming it is last.
       const created = ctx.pages().indexOf(pg);
-      selectedPage = pg;
+      state.selectedPage = pg;
       if (created < 0 || pg.isClosed()) throw new Error("new page closed before it could be selected");
       if (p.url) await gotoAllowed(pg, p.url, cfg);
       if (pg.isClosed()) throw new Error("new page closed during its safety check");
       return { text: `Opened page [${ctx.pages().indexOf(pg)}] ${pg.url()}` };
     }
     case "select_page": {
-      const pg = pageAt(p.index ?? 0);
-      selectedPage = pg;
+      const pg = pageAt(ctx, state.selectedPage, p.index ?? 0);
+      state.selectedPage = pg;
       await assertFrameTargetsSafe(pg, guardOf(cfg));
       if (pg.isClosed()) throw new Error("selected page closed during its safety check");
       return { text: `Selected page [${ctx.pages().indexOf(pg)}] ${pg.url()}` };
     }
     case "close_page": {
       const pages = ctx.pages();
-      const doomed = pageAt(p.index);
+      const doomed = pageAt(ctx, state.selectedPage, p.index);
       const i = pages.indexOf(doomed);
       await doomed.close();
       const remaining = ctx.pages();
-      if (doomed === selectedPage) {
+      if (doomed === state.selectedPage) {
         const next = indexAfterClose(i, i, pages.length);
-        selectedPage = remaining[Math.min(next, remaining.length - 1)] ?? null;
+        state.selectedPage = remaining[Math.min(next, remaining.length - 1)];
       }
-      const active = selectedPage ? remaining.indexOf(selectedPage) : -1;
+      const active = state.selectedPage ? remaining.indexOf(state.selectedPage) : -1;
       return { text: `Closed page [${i}]; selection is now ${active >= 0 ? `[${active}]` : "none"}${remaining.length ? "" : " (no pages left)"}` };
     }
     case "resize": {
@@ -430,17 +471,14 @@ async function runActionInternal(p: BrowserParams, cfg: BrowserConfig, cwd: stri
 }
 
 export function closeBrowser(): Promise<void> {
-  return serialize(closeBrowserInternal);
+  return runQueued(DEFAULT_CONFIG.navigationTimeoutMs, undefined, undefined, (state) => resetBrowser(state));
 }
 
-async function closeBrowserInternal(): Promise<void> {
-  try {
-    await context?.close();
-    await browser?.close();
-  } catch {
-    /* already gone */
-  }
-  context = null;
-  browser = null;
-  selectedPage = null;
+async function resetBrowser(state: BrowserState, onReset?: () => void): Promise<void> {
+  if (state !== current) return;
+  current = {};
+  onReset?.();
+  // Close the whole Chromium instance, not a page/context that may itself be busy.
+  // The action deadline does not depend on Playwright acknowledging the close.
+  await state.browser?.close().catch(() => {});
 }

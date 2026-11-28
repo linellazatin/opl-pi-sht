@@ -80,11 +80,13 @@ Optional `~/.pi/agent/configs/opl-browser.json` (see `opl-browser.json.sample`):
 |---|---|---|
 | `headless` | `true` | Run Chromium headless. Set `false` to watch. |
 | `width` / `height` | `1280` / `800` | Initial viewport. |
-| `navigationTimeoutMs` | `30000` | Default navigation and `wait_for` timeout. |
+| `navigationTimeoutMs` | `30000` | Default deadline in milliseconds for a running action, including `evaluate`; use a positive integer. `wait_for` can override it with `timeoutMs`. |
 | `previewChars` | `4000` | Inline threshold; larger outputs are stored and previewed. |
 | `getChars` | `30000` | Characters returned by one `action: "get"` page. |
 | `allowPrivateNetwork` | `false` | Allow `navigate`/`new_page` and page requests to reach private/link-local ranges, literal or resolved (cloud metadata and unspecified addresses are always blocked). |
 | `allowLoopback` | `false` | Allow loopback — `localhost`, `127.0.0.0/8`, `::1`, literal or resolved — for navigations, page requests and page WebSockets. Set `true` when the browser must reach a local dev server; `0.0.0.0/8` and `::` stay blocked either way, because they reach local listeners too. |
+
+The deadline starts when the action leaves the queue. Cancelling a queued action skips it without touching Chromium. Cancelling or timing out an active action closes Chromium, invalidates stored result IDs, and releases queued work. The next action that needs a browser starts a fresh instance; reopen any tabs you need.
 
 ### Network policy
 
