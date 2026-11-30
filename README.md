@@ -15,6 +15,12 @@
 A portable collection of various Pi coding agent extensions. Repository directories and config files use `opl-`; established Pi-facing commands and tool names stay compatible.
 
 >
+> ### v0.4.0 opl-relay: modular routing layer, vision relay
+>
+> - New [`opl-relay`](extensions/opl-relay/README.md): delegates image analysis from a text-only active model to a configured vision model - an explicit `opl_relay` tool, plus auto-relay of `read` image results and user-attached images, so the model gets text descriptions instead of images it cannot see.
+> - The tool hides itself while the active model can see images and re-syncs on `session_start` and `model_select`; delegation runs out-of-band through `streamSimple` (credentials resolved by Pi, `auth.json` never read), and successes are cached in-session. Its [live validation matrix](extensions/opl-relay/README.md#live-validation-matrix) documents the nine live-tested surfaces.
+> - Validated all 13 extensions on Pi `1.7.0` and on the raised Pi `1.0.0` floor; the locked `1.5.2` baseline and the rolling `~1.7.0` leg are unchanged.
+>
 > ### v0.3.7 installer and extension fixes, Pi 1.7 validation
 >
 > - The [checkout installer](#checkout-installer) no longer copies through extension or forced config symlinks. [Simplebench](extensions/opl-simplebench/README.md#provider-authentication) keeps credentials with their configured provider endpoints.
