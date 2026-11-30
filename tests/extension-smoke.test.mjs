@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { test } from "bun:test";
 
-const names = new Set(["opl-browser", "opl-configurator", "opl-footer", "opl-guardian", "opl-init", "opl-input", "opl-modes", "opl-questionnaire", "opl-todo", "opl-webaccess", "opl-simplebench", "opl-ctxtrim"]);
+const names = new Set(["opl-browser", "opl-configurator", "opl-footer", "opl-guardian", "opl-init", "opl-input", "opl-modes", "opl-questionnaire", "opl-relay", "opl-todo", "opl-webaccess", "opl-simplebench", "opl-ctxtrim"]);
 const extension = process.env.OPL_EXTENSION;
 assert.ok(extension && names.has(extension), `OPL_EXTENSION must name a known extension; got ${extension || "(unset)"}`);
 
@@ -51,6 +51,14 @@ test(`bundles ${extension} extension entrypoint`, () => {
     const source = readFileSync(`extensions/${extension}/index.ts`, "utf8");
     assert.match(source, /executeHandoffAllowed/);
     assert.match(source, /withPlanComplete/);
+  }
+
+  if (extension === "opl-relay") {
+    const source = readFileSync(`extensions/${extension}/index.ts`, "utf8");
+    assert.match(source, /streamSimple/, "delegation goes through the host model registry");
+    assert.doesNotMatch(source, /auth\.json/, "credentials resolve through Pi, never a raw credential read");
+    assert.match(source, /parameters: Type\.Object\(/, "the model-facing schema must be TypeBox");
+    assert.match(source, /Type\.Literal\("vision"\)/, "v1 exposes the vision route");
   }
 
   const result = spawnSync("bun", [

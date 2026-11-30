@@ -14,7 +14,7 @@ import { debugLog } from "./debug";
  *  standalone instead of importing a Pi type the extension host resolves at load time. */
 interface PiExtensionContext {
   model?: { provider?: string; id?: string; api?: string; baseUrl?: string };
-  /** Pi's credential resolver, present on every host from the 0.87.0 compatibility floor up. */
+  /** Pi's credential resolver, present on every host from the 1.0.0 compatibility floor up. */
   modelRegistry?: {
     getApiKeyAndHeaders?(model: unknown): Promise<{ ok?: boolean; apiKey?: string }>;
   };
@@ -596,7 +596,7 @@ function readAuthJsonKey(providerName: string): string {
  * Values in `auth.json` are config values, not literals: Pi resolves `!command` and `$VAR`
  * references (and OAuth logins) when it hands a provider its key. Reading the file directly
  * returns the reference text, so a benchmark would send `!op read ...` as a bearer token.
- * `ctx.modelRegistry.getApiKeyAndHeaders()` exists on the 0.87.0 compatibility floor and
+ * `ctx.modelRegistry.getApiKeyAndHeaders()` exists on the 1.0.0 compatibility floor and
  * applies the same resolution, so this delegates instead of duplicating that policy.
  *
  * Returns `null` when the host cannot answer (a programmatic context with no registry, or a

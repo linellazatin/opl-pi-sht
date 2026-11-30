@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.4.0] - opl-relay: modular routing layer, vision relay
+
+- **`opl-relay`** (new): a routing layer that delegates capabilities to other models, so a text-only active model can use them. v1 implements the `vision` route.
+  - Explicit `opl_relay` tool: analyze a file path, `data:` URL, or raw base64 image with the configured vision model. The tool is only active while the active model cannot see images, and re-syncs on `session_start` and `model_select`.
+  - Auto-read: `read` tool image results are replaced with a description for text-only models, so a screenshot read by the text model becomes visible to it.
+  - Auto-attach: images attached to user input are described before the turn starts; failed or timed-out descriptions keep the image so Pi's native placeholder still applies.
+  - Config at `<agent-dir>/configs/opl-relay.json` (sample tracked): an empty `provider`/`model` is "unconfigured" - the explicit tool then errors clearly and the auto paths no-op. Successes are cached in-session keyed by image, model, and prompt; delegation runs out-of-band through `ctx.modelRegistry.streamSimple` with `timeoutMs`/`autoTimeoutMs` budgets.
+  - Modularity: `routes` are first-class config entries and `opl_relay` is the single stable model-facing surface; future routes (decisions, research) extend the config and schema without migrating the tool.
+- **Compatibility**: all 13 extensions exercised on Pi `1.7.0` and on the raised `1.0.0` floor. `registerTool`, `modelRegistry.streamSimple`, and `setActiveTools` are present on the `1.0.0` floor.
+- **CI**: raised the compatibility floor to Pi `1.0.0`: the floor leg pins `pi-coding-agent`, `pi-tui` and `pi-ai` to `1.0.0` with `typebox@1.3.27` (the host's own pin), devDependencies state `>=1.0.0`, and the locked `1.5.2` baseline and the rolling `~1.7.0` leg are unchanged.
+
 ## [0.3.7] - Installer and extension fixes, Pi 1.7 validation
 
 - **Notice**: The next update will raise the compatibility floor to Pi `1.0.0`.

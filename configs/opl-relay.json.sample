@@ -1,0 +1,29 @@
+{
+  "_comment": "opl-relay: config-driven routing layer. The v1 'vision' route lets text-only models see: image analysis is delegated to the configured vision model via the host's model registry. Every field below is optional; values shown are the built-in defaults. routes.vision.provider/model empty means the route is unconfigured: the opl_relay tool errors clearly and the auto paths fall back to Pi's native '(image omitted)' placeholder. Future route kinds (e.g. decisions, research) are added as further entries under routes.",
+  "enabled": true,
+  "routes": {
+    "vision": {
+      "enabled": true,
+      "provider": "",
+      "model": "",
+      "_comment_timeoutMs": "Max time for one explicit opl_relay tool call. Default 120000.",
+      "timeoutMs": 120000,
+      "_comment_autoTimeoutMs": "Total budget for auto-relaying all images of one read result or one user input. Default 30000. Images that cannot be delegated in time fall back to Pi's native placeholder.",
+      "autoTimeoutMs": 30000,
+      "_comment_maxImageBytes": "Max image size accepted from paths, data: URLs, or base64. Default 15728640 (15 MB).",
+      "maxImageBytes": 15728640,
+      "_comment_reasoning": "Vision model thinking level for delegation: off|minimal|low|medium|high|xhigh|max. Default minimal.",
+      "reasoning": "minimal",
+      "_comment_autoRead": "Auto-relay image results of the built-in read tool while the active model cannot see. Default true.",
+      "autoRead": true,
+      "_comment_autoAttach": "Auto-relay user-attached (pasted) images while the active model cannot see. Default true.",
+      "autoAttach": true,
+      "_comment_readPrompt": "Prompt sent with each auto-read image. Omit for the built-in exhaustive description prompt.",
+      "readPrompt": "",
+      "_comment_attachPrompt": "Prompt sent with each auto-attached image. Omit for the built-in exhaustive description prompt.",
+      "attachPrompt": "",
+      "_comment_cacheEntries": "In-session cache size for identical (image bytes + vision model + prompt) delegations. Default 64. Cleared at session shutdown; never persisted to disk.",
+      "cacheEntries": 64
+    }
+  }
+}

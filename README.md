@@ -15,6 +15,12 @@
 A portable collection of various Pi coding agent extensions. Repository directories and config files use `opl-`; established Pi-facing commands and tool names stay compatible.
 
 >
+> ### v0.4.0 opl-relay: modular routing layer, vision relay
+>
+> - New [`opl-relay`](extensions/opl-relay/README.md): delegates image analysis from a text-only active model to a configured vision model - an explicit `opl_relay` tool, plus auto-relay of `read` image results and user-attached images, so the model gets text descriptions instead of images it cannot see.
+> - The tool hides itself while the active model can see images and re-syncs on `session_start` and `model_select`; delegation runs out-of-band through `streamSimple` (credentials resolved by Pi, `auth.json` never read), and successes are cached in-session. Its [live validation matrix](extensions/opl-relay/README.md#live-validation-matrix) documents the nine live-tested surfaces.
+> - Validated all 13 extensions on Pi `1.7.0` and on the raised Pi `1.0.0` floor; the locked `1.5.2` baseline and the rolling `~1.7.0` leg are unchanged.
+>
 > ### v0.3.7 installer and extension fixes, Pi 1.7 validation
 >
 > - The [checkout installer](#checkout-installer) no longer copies through extension or forced config symlinks. [Simplebench](extensions/opl-simplebench/README.md#provider-authentication) keeps credentials with their configured provider endpoints.
@@ -106,6 +112,7 @@ Copy mode refreshes extension directories and keeps existing configs, including 
 | [`opl-guardian`](extensions/opl-guardian/README.md)           | Configurable tool and session safety: dangerous-Bash confirmation, protected paths, destructive-session confirmation, and malformed-call filtering.                                                                                                                                                                                                                                                                                                   | No commands/tools;`opl-guardian.json`.                                                                                     |
 | [`opl-todo`](extensions/opl-todo/README.md)                   | Branch-aware task tool, overlay, and task list.                                                                                                                                                                                                                                                                                                                                                                                                       | `todo`, `/todos`; `opl-todo.json`.                                                                                         |
 | [`opl-questionnaire`](extensions/opl-questionnaire/README.md) | Interactive structured-choice tool.                                                                                                                                                                                                                                                                                                                                                                                                                   | `questionnaire`; no config.                                                                                                |
+| [`opl-relay`](extensions/opl-relay/README.md)                 | Modular routing layer that delegates capabilities to other models; v1's `vision` route analyzes images for text-only models via a configured vision model (explicit tool, auto-read, auto-attach). | `opl_relay` (active only while the active model cannot see); `opl-relay.json`. |
 | [`opl-input`](extensions/opl-input/README.md)                 | Configurable replacement editor - enhanced[pikit chat-input](https://github.com/adrianapan/pikit) (because pet is life, and configurable). ![pet](images/ss-input-pet.png)                                                                                                                                                                                                                                                                            | `/configurator` (Input tab); `opl-input.json`.                                                                             |
 | [`opl-modes`](extensions/opl-modes/README.md)                 | Mode, plan, tool-safety, lazy-tool-loading, and active-appearance manager - highly-modified, configrable and enhanced mode-switcher.                                                                                                                                                                                                                                                                                                                  | `/mode`, `/chat`, `/plan`, `/execute`, `plan_complete`, `load_tools`; `opl-modes.json`.                                    |
 | [`opl-footer`](extensions/opl-footer/README.md)               | Configurable multi-row status footer - highly-specialized, and enhanced[pikit footer](https://github.com/adrianapan/pikit).                                                                                                                                                                                                                                                                                                                           | `/configurator`; `opl-footer.json`.                                                                                        |
@@ -133,7 +140,7 @@ Cold prompt-cache write, measured /init session (opl-modes lazy tools + MCP adap
 
 ### Run the agent without babysitting it
 
-- **`opl-modes`** provides read-only chat/plan toolsets, checks each Bash command segment including quoted substitutions, and heuristically blocks destructive operations (not a shell sandbox). Custom modes support exploration-to-execution workflows; `load_tools` cannot exceed their permissions. Plan copies stay within UTF-8 caps including truncation notices: **24 KB** in prompts and **4 KB** in session entries, with the full file retained. Execute auto-exit requires Pi >=0.87.0. [Mode behavior](extensions/opl-modes/README.md#mode-behavior), [Plan configuration](extensions/opl-modes/README.md#configuration).
+- **`opl-modes`** provides read-only chat/plan toolsets, checks each Bash command segment including quoted substitutions, and heuristically blocks destructive operations (not a shell sandbox). Custom modes support exploration-to-execution workflows; `load_tools` cannot exceed their permissions. Plan copies stay within UTF-8 caps including truncation notices: **24 KB** in prompts and **4 KB** in session entries, with the full file retained. Execute auto-exit uses Pi's `agent_before_settle` boundary (added in 0.87.0). [Mode behavior](extensions/opl-modes/README.md#mode-behavior), [Plan configuration](extensions/opl-modes/README.md#configuration).
   ![custom mode sample](images/ss-mode-custom.png)
 - **`opl-guardian`** confirms dangerous Bash commands and destructive session actions, and protects configured file paths through symlink resolution. Without a UI, confirmation-required actions block. Bash path matching avoids harmless text-search matches but remains advisory, not a shell sandbox. Malformed calls are removed before persistence/replay; byte-rotated logs in `<agent dir>/guardian-incidents.jsonl` record argument names, never values. [Guards](extensions/opl-guardian/README.md#what-it-guards), [Forensics](extensions/opl-guardian/README.md#forensic-jsonl).
 
@@ -149,6 +156,7 @@ Cold prompt-cache write, measured /init session (opl-modes lazy tools + MCP adap
   ![todo](images/ss-todo.png)
 - **`opl-questionnaire`** resolves ambiguous choices through an interactive structured questionnaire. [Features](extensions/opl-questionnaire/README.md#extension-features).
   ![questionnaire0](images/ss-questionnaire0.png) ![questionnaire1](images/ss-questionnaire1.png)
+- **`opl-relay`** delegates vision to a configured model so text-only sessions can see: an explicit `opl_relay` tool analyzes a file path, `data:` URL, or base64 image, while auto-read describes `read` image results and auto-attach describes user-attached images before the turn starts. The tool is only active while the active model cannot see images, and re-syncs on `session_start` and `model_select`. Delegation runs out-of-band through `streamSimple` with credentials resolved by Pi, and successes are cached in-session keyed by image, model, and prompt. [Surfaces](extensions/opl-relay/README.md#the-three-surfaces), [Configuration](extensions/opl-relay/README.md#configuration).
 
 ### See what the agent is doing
 
@@ -187,6 +195,7 @@ Installing extensions adds tool schemas (name + description + JSON parameters) t
 | `opl-webaccess`     | `web_search`, `fetch_content`, `get_search_content` | ~394         |
 | `opl-simplebench`   | `simplebench` schema                                | ~230         |
 | `opl-modes`         | `plan_complete` + `load_tools` schemas              | ~215         |
+| `opl-relay`         | `opl_relay` schema (hidden while the model sees)   | ~200 / ~0    |
 | `opl-todo`          | `todo` schema                                       | ~92          |
 | `opl-init`          | command only (no tool)                              | ~0           |
 | `opl-configurator`  | command only (no tool)                              | ~0           |
@@ -254,7 +263,7 @@ npm test
 - `npm run typecheck`: separate from `npm test`; runs strict `tsc` on extension sources.
 - `npm run test:shared`: agent-directory resolution, duplicated host/git guard parity, installer, package metadata, and `globalThis` integration across `opl-modes`, `opl-footer`, `opl-input`, and `opl-configurator`.
 - `npm run test:opl-<name>`: `browser`, `configurator`, `footer`, `guardian`, `init`, `input`, `modes`, `questionnaire`, `todo`, `webaccess`, `simplebench`, or `ctxtrim`.
-- `npm run test:pi-host`: loads every entrypoint without errors through Pi’s real loader. It shares `tests/support/pi-host.mjs` with the pi-tui marker test and prefers the managed install, falling back to the devDependency (Pi `>=0.87.0`).
+- `npm run test:pi-host`: loads every entrypoint without errors through Pi’s real loader. It shares `tests/support/pi-host.mjs` with the pi-tui marker test and prefers the managed install, falling back to the devDependency (Pi `>=1.0.0`).
 
 Bun reports named helper, functional, and smoke tests with per-test status, timings, and pass/fail totals. Functional tests use deterministic helpers where practical and include local HTTP and PDF extraction fixtures. Smoke tests bundle entrypoints and parse config; they do not test live TUI behavior or provider credentials. Package tests pack the npm tarball to check that it includes the root changelog and excludes live configs; host tests parse versioned notes from that tarball.
 
@@ -264,7 +273,7 @@ Host tests use Pi’s coercing validator on every registered tool and check Bash
 - Pi `>=1.4`: real Responses converter declarations through the loaded ctxtrim handler.
 - Pi `>=1.5.1`: overlay-registry cleanup that `opl-todo` relies on.
 
-Callable `validate.yml` owns all CI checks: `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. CI tests the lockfile (Pi `1.5.2`), the `0.87.0` floor, and rolling `~1.7.0`. Without the lockfile, the rolling job resolves `pi-coding-agent`, `pi-tui`, and `pi-ai`, requires Pi `>=1.7.0`, reports all three versions, and verifies devDependency use instead of a managed install. Scheduled and manual runs pick up `1.7.x` patches; later minors require an update.
+Callable `validate.yml` owns all CI checks: `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. CI tests the lockfile (Pi `1.5.2`), the `1.0.0` floor, and rolling `~1.7.0`. Without the lockfile, the rolling job resolves `pi-coding-agent`, `pi-tui`, and `pi-ai`, requires Pi `>=1.7.0`, reports all three versions, and verifies devDependency use instead of a managed install. Scheduled and manual runs pick up `1.7.x` patches; later minors require an update.
 
 On tags, `release.yml` calls validation via `needs: validate`, then checks that `v<version>` matches `package.json`, extracts the changelog, runs `npm publish`, and creates the GitHub release. `validate.yml` has no tag trigger, so validation runs once on the tagged commit. If GitHub release creation fails after publication, verify the npm version and create the GitHub release separately; do not republish.
 

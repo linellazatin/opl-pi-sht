@@ -7,7 +7,7 @@ import { test } from "bun:test";
 const INSTALL = new URL("../install.sh", import.meta.url).pathname;
 const ALL = [
 	"opl-browser", "opl-configurator", "opl-ctxtrim", "opl-footer", "opl-guardian", "opl-init", "opl-input",
-	"opl-modes", "opl-questionnaire", "opl-simplebench", "opl-todo", "opl-webaccess",
+	"opl-modes", "opl-questionnaire", "opl-relay", "opl-simplebench", "opl-todo", "opl-webaccess",
 ];
 
 /** A repo clone with extension dirs and only .sample configs, the way git ships it. */
