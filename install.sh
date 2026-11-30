@@ -74,7 +74,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-ALL_EXTENSIONS=(opl-browser opl-configurator opl-ctxtrim opl-footer opl-guardian opl-init opl-input opl-modes opl-questionnaire opl-simplebench opl-todo opl-webaccess)
+ALL_EXTENSIONS=(opl-browser opl-configurator opl-ctxtrim opl-footer opl-guardian opl-init opl-input opl-modes opl-questionnaire opl-relay opl-simplebench opl-todo opl-webaccess)
 BUNDLE=(opl-configurator opl-footer opl-input opl-modes)
 # Extensions that ship no config file.
 CONFIGLESS=(opl-configurator opl-ctxtrim)

@@ -57,7 +57,7 @@ test("Pi host loader loads every package extension without errors", async () => 
     const result = await discoverAndLoadExtensions(["extensions"], process.cwd(), agentDir);
 
     assert.deepEqual(result.errors, []);
-    assert.equal(result.extensions.length, 12);
+    assert.equal(result.extensions.length, 13);
     console.log(`[pi-host] loaded ${result.extensions.length} extensions with ${source}`);
   });
 });
@@ -105,7 +105,7 @@ test("Pi parses versioned changelog entries from the actual npm package", async 
     const packed = JSON.parse(stdout)[0];
     const paths = packed.files.map((file) => file.path);
     assert.ok(paths.includes("CHANGELOG.md"));
-    assert.equal(paths.filter((path) => /^extensions\/[^/]+\/index\.ts$/.test(path)).length, 12);
+    assert.equal(paths.filter((path) => /^extensions\/[^/]+\/index\.ts$/.test(path)).length, 13);
     assert.ok(paths.some((path) => path.endsWith(".json.sample")));
     assert.ok(!paths.some((path) => /^configs\/.*\.json$/.test(path)), "live configs must not ship");
     const { stdout: changelog } = await execFileAsync("tar", ["-xOf", join(agentDir, packed.filename), "package/CHANGELOG.md"], { timeout: 5_000 });
@@ -131,6 +131,7 @@ test("Pi host validator checks and normalizes real extension arguments without m
       browser: { action: "pages" }, web_search: { query: "fixture" }, fetch_content: { url: "https://example.com" },
       get_search_content: { responseId: "fixture" }, questionnaire: { questions: [question] }, todo: { action: "list" },
       simplebench: { no_artifact: true }, plan_complete: {}, load_tools: { tools: ["browser"] },
+      opl_relay: { route: "vision", image: "shot.png", prompt: "Describe this." },
     };
     assert.deepEqual([...tools.keys()].sort(), Object.keys(valid).sort(), "every registered tool needs validator coverage");
     let checks = 0;

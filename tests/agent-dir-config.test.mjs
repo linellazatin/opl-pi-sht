@@ -9,6 +9,7 @@ import { configPath as footerConfigPath } from "../extensions/opl-footer/config.
 import { loadGuardianConfig, configPath as guardianConfigPath } from "../extensions/opl-guardian/config.ts";
 import { configPath as inputConfigPath } from "../extensions/opl-input/config.ts";
 import { configPath as modesConfigPath } from "../extensions/opl-modes/config.ts";
+import { configPath as relayConfigPath } from "../extensions/opl-relay/config.ts";
 import { authJsonPath, modelsJsonPath } from "../extensions/opl-simplebench/util/providers.ts";
 import { configPath as simplebenchConfigPath, toolSupportCachePath } from "../extensions/opl-simplebench/util/config.ts";
 import { configPath as todoConfigPath } from "../extensions/opl-todo/config.ts";
@@ -37,6 +38,7 @@ const CONFIG_PATHS = [
 	["opl-guardian", guardianConfigPath, "opl-guardian.json"],
 	["opl-input", inputConfigPath, "opl-input.json"],
 	["opl-modes", modesConfigPath, "opl-modes.json"],
+	["opl-relay", relayConfigPath, "opl-relay.json"],
 	["opl-simplebench", simplebenchConfigPath, "opl-simplebench.json"],
 	["opl-todo", todoConfigPath, "opl-todo.json"],
 	["opl-webaccess", webaccessConfigPath, "opl-webaccess.json"],

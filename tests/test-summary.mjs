@@ -10,6 +10,7 @@ const scripts = [
   "test:opl-input",
   "test:opl-modes",
   "test:opl-questionnaire",
+  "test:opl-relay",
   "test:opl-todo",
   "test:opl-webaccess",
   "test:opl-simplebench",
