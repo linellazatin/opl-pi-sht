@@ -156,6 +156,7 @@ Cold prompt-cache write, measured /init session (opl-modes lazy tools + MCP adap
   ![todo](images/ss-todo.png)
 - **`opl-questionnaire`** resolves ambiguous choices through an interactive structured questionnaire. [Features](extensions/opl-questionnaire/README.md#extension-features).
   ![questionnaire0](images/ss-questionnaire0.png) ![questionnaire1](images/ss-questionnaire1.png)
+- **`opl-relay`** delegates vision to a configured model so text-only sessions can see: an explicit `opl_relay` tool analyzes a file path, `data:` URL, or base64 image, while auto-read describes `read` image results and auto-attach describes user-attached images before the turn starts. The tool is only active while the active model cannot see images, and re-syncs on `session_start` and `model_select`. Delegation runs out-of-band through `streamSimple` with credentials resolved by Pi, and successes are cached in-session keyed by image, model, and prompt. [Surfaces](extensions/opl-relay/README.md#the-three-surfaces), [Configuration](extensions/opl-relay/README.md#configuration).
 
 ### See what the agent is doing
 
