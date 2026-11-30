@@ -134,7 +134,7 @@ Cold prompt-cache write, measured /init session (opl-modes lazy tools + MCP adap
 
 ### Run the agent without babysitting it
 
-- **`opl-modes`** provides read-only chat/plan toolsets, checks each Bash command segment including quoted substitutions, and heuristically blocks destructive operations (not a shell sandbox). Custom modes support exploration-to-execution workflows; `load_tools` cannot exceed their permissions. Plan copies stay within UTF-8 caps including truncation notices: **24 KB** in prompts and **4 KB** in session entries, with the full file retained. Execute auto-exit requires Pi >=0.87.0. [Mode behavior](extensions/opl-modes/README.md#mode-behavior), [Plan configuration](extensions/opl-modes/README.md#configuration).
+- **`opl-modes`** provides read-only chat/plan toolsets, checks each Bash command segment including quoted substitutions, and heuristically blocks destructive operations (not a shell sandbox). Custom modes support exploration-to-execution workflows; `load_tools` cannot exceed their permissions. Plan copies stay within UTF-8 caps including truncation notices: **24 KB** in prompts and **4 KB** in session entries, with the full file retained. Execute auto-exit uses Pi's `agent_before_settle` boundary (added in 0.87.0). [Mode behavior](extensions/opl-modes/README.md#mode-behavior), [Plan configuration](extensions/opl-modes/README.md#configuration).
   ![custom mode sample](images/ss-mode-custom.png)
 - **`opl-guardian`** confirms dangerous Bash commands and destructive session actions, and protects configured file paths through symlink resolution. Without a UI, confirmation-required actions block. Bash path matching avoids harmless text-search matches but remains advisory, not a shell sandbox. Malformed calls are removed before persistence/replay; byte-rotated logs in `<agent dir>/guardian-incidents.jsonl` record argument names, never values. [Guards](extensions/opl-guardian/README.md#what-it-guards), [Forensics](extensions/opl-guardian/README.md#forensic-jsonl).
 
@@ -256,7 +256,7 @@ npm test
 - `npm run typecheck`: separate from `npm test`; runs strict `tsc` on extension sources.
 - `npm run test:shared`: agent-directory resolution, duplicated host/git guard parity, installer, package metadata, and `globalThis` integration across `opl-modes`, `opl-footer`, `opl-input`, and `opl-configurator`.
 - `npm run test:opl-<name>`: `browser`, `configurator`, `footer`, `guardian`, `init`, `input`, `modes`, `questionnaire`, `todo`, `webaccess`, `simplebench`, or `ctxtrim`.
-- `npm run test:pi-host`: loads every entrypoint without errors through Pi’s real loader. It shares `tests/support/pi-host.mjs` with the pi-tui marker test and prefers the managed install, falling back to the devDependency (Pi `>=0.87.0`).
+- `npm run test:pi-host`: loads every entrypoint without errors through Pi’s real loader. It shares `tests/support/pi-host.mjs` with the pi-tui marker test and prefers the managed install, falling back to the devDependency (Pi `>=1.0.0`).
 
 Bun reports named helper, functional, and smoke tests with per-test status, timings, and pass/fail totals. Functional tests use deterministic helpers where practical and include local HTTP and PDF extraction fixtures. Smoke tests bundle entrypoints and parse config; they do not test live TUI behavior or provider credentials. Package tests pack the npm tarball to check that it includes the root changelog and excludes live configs; host tests parse versioned notes from that tarball.
 
@@ -266,7 +266,7 @@ Host tests use Pi’s coercing validator on every registered tool and check Bash
 - Pi `>=1.4`: real Responses converter declarations through the loaded ctxtrim handler.
 - Pi `>=1.5.1`: overlay-registry cleanup that `opl-todo` relies on.
 
-Callable `validate.yml` owns all CI checks: `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. CI tests the lockfile (Pi `1.5.2`), the `0.87.0` floor, and rolling `~1.7.0`. Without the lockfile, the rolling job resolves `pi-coding-agent`, `pi-tui`, and `pi-ai`, requires Pi `>=1.7.0`, reports all three versions, and verifies devDependency use instead of a managed install. Scheduled and manual runs pick up `1.7.x` patches; later minors require an update.
+Callable `validate.yml` owns all CI checks: `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. CI tests the lockfile (Pi `1.5.2`), the `1.0.0` floor, and rolling `~1.7.0`. Without the lockfile, the rolling job resolves `pi-coding-agent`, `pi-tui`, and `pi-ai`, requires Pi `>=1.7.0`, reports all three versions, and verifies devDependency use instead of a managed install. Scheduled and manual runs pick up `1.7.x` patches; later minors require an update.
 
 On tags, `release.yml` calls validation via `needs: validate`, then checks that `v<version>` matches `package.json`, extracts the changelog, runs `npm publish`, and creates the GitHub release. `validate.yml` has no tag trigger, so validation runs once on the tagged commit. If GitHub release creation fails after publication, verify the npm version and create the GitHub release separately; do not republish.
 

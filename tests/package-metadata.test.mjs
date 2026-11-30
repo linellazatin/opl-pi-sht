@@ -120,14 +120,14 @@ test("rolling compatibility CI selects Pi 1.7 patches and rejects managed-host l
     assert.ok(minimum[2] >= range[2], "the minimum may not precede the range it is checked against");
   }
   assert.match(workflow, /npm ci/);
-  assert.match(workflow, /pi-coding-agent@0\.87\.0/);
+  assert.match(workflow, /pi-coding-agent@1\.0\.0/);
   assert.match(workflow, /typebox@1\.3\.27/);
   assert.match(hosts, /fail-fast: false/, "a floor failure must not hide a current-host failure");
   // Both legs pin the host they selected through GITHUB_ENV. A step-level OPL_PI_HOST_SOURCE
   // would shadow the rolling leg's resolved value and silently drop its wrong-host assertion,
   // and an empty value is falsy, so the suite would skip the check instead of failing.
   const floor = hosts.split("Pin the declared floor")[1] ?? "";
-  assert.match(floor, /OPL_PI_HOST_SOURCE=devDependency pi 0\.87\.0/, "the floor must pin the host it installed");
+  assert.match(floor, /OPL_PI_HOST_SOURCE=devDependency pi 1\.0\.0/, "the floor must pin the host it installed");
   assert.doesNotMatch(workflow, /OPL_PI_HOST_SOURCE:/, "pin the selected host through GITHUB_ENV, not step env");
 });
 
