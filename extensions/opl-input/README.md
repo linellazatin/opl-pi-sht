@@ -91,7 +91,7 @@ Two couplings are worth knowing before editing this extension:
   and `─── ↑ 3 more `. Those markers are collected in one place (`isSolidBorder`,
   `scrollIndicatorText`, `isBorderLike` in `index.ts`) and
   `tests/opl-input-pi-tui-markers.test.mjs` asserts the installed pi-tui still emits them. They
-  were byte-identical in pi-tui 0.87.0, 0.99.1 and 1.1.0; a failure there means the format
+  were byte-identical in pi-tui 0.87.0, 0.99.1, 1.1.0, 1.5.1, 1.5.2 and 1.8.0; a failure there means the format
   changed and the re-framing needs updating, not that the test is wrong.
 - **The bundle's idle heartbeat.** This component owns the only render timer, so the footer's
   time-based cells advance because of it. Disabling `opl-input` freezes that clock; with
