@@ -717,7 +717,7 @@ export default function modeSwitcher(pi: ExtensionAPI) {
 
   // ─── Event: agent_before_settle (auto-exit execute when the run is truly done) ───
 
-  // Pi 0.87 boundary: fires after any automatic retry, compaction-and-retry, or queued
+  // agent_before_settle fires after any automatic retry, compaction-and-retry, or queued
   // follow-up work, so execute mode is not dropped mid-plan at an intermediate agent_end.
   pi.on("agent_before_settle", async (event: AgentBeforeSettleEvent, ctx: ExtensionContext) => {
     // If plan_complete was never called, exit execute mode automatically once Pi has fully

@@ -15,6 +15,12 @@
 A portable collection of various Pi coding agent extensions. Repository directories and config files use `opl-`; established Pi-facing commands and tool names stay compatible.
 
 >
+> ### v0.4.1 Pi 1.8.0 validation and out-of-band usage recording
+>
+> - Re-validated all 13 extensions on Pi `1.8.0`; its new surfaces (`appendUsage`, `decodePrintableKey`, `SHELL_COMMAND_ENV_VAR`, `getCustomSessionDir()`) and breaking changes are none referenced by the extensions. The floor remains Pi `1.0.0`.
+> - Out-of-band delegations now bill: [`opl-relay`](extensions/opl-relay/README.md)'s vision calls and [`opl-init`](extensions/opl-init/README.md)'s refinement record their usage via `pi.appendUsage()` on Pi `1.8.0`+ so the footer counts their tokens and cost (gated; the `1.0.0` floor and older hosts no-op).
+> - Rolling CI advances to Pi `~1.8.0`; the locked `1.5.2` baseline is unchanged.
+>
 > ### v0.4.0 opl-relay: modular routing layer, vision relay
 >
 > - New [`opl-relay`](extensions/opl-relay/README.md): delegates image analysis from a text-only active model to a configured vision model - an explicit `opl_relay` tool, plus auto-relay of `read` image results and user-attached images, so the model gets text descriptions instead of images it cannot see.
@@ -273,7 +279,7 @@ Host tests use Pi’s coercing validator on every registered tool and check Bash
 - Pi `>=1.4`: real Responses converter declarations through the loaded ctxtrim handler.
 - Pi `>=1.5.1`: overlay-registry cleanup that `opl-todo` relies on.
 
-Callable `validate.yml` owns all CI checks: `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. CI tests the lockfile (Pi `1.5.2`), the `1.0.0` floor, and rolling `~1.7.0`. Without the lockfile, the rolling job resolves `pi-coding-agent`, `pi-tui`, and `pi-ai`, requires Pi `>=1.7.0`, reports all three versions, and verifies devDependency use instead of a managed install. Scheduled and manual runs pick up `1.7.x` patches; later minors require an update.
+Callable `validate.yml` owns all CI checks: `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. CI tests the lockfile (Pi `1.5.2`), the `1.0.0` floor, and rolling `~1.8.0`. Without the lockfile, the rolling job resolves `pi-coding-agent`, `pi-tui`, and `pi-ai`, requires Pi `>=1.8.0`, reports all three versions, and verifies devDependency use instead of a managed install. Scheduled and manual runs pick up `1.8.x` patches; later minors require an update.
 
 On tags, `release.yml` calls validation via `needs: validate`, then checks that `v<version>` matches `package.json`, extracts the changelog, runs `npm publish`, and creates the GitHub release. `validate.yml` has no tag trigger, so validation runs once on the tagged commit. If GitHub release creation fails after publication, verify the npm version and create the GitHub release separately; do not republish.
 

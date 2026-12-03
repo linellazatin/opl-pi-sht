@@ -117,6 +117,7 @@ Delegation never throws into the host and never blocks a turn:
 - **Explicit tool**: every failure (unconfigured, unknown model, model without image input, no credentials, timeout, empty response) returns a tool error with the reason, so the model can react.
 - **Auto paths**: on any failure, timeout, or unconfigured route, the handler returns nothing — Pi's native behavior stands (`(image omitted…)` notes, the model working from the text). At most one warning `notify` per session per failure class.
 - Timeouts are composed from the route's budget and the caller's abort signal; the delegation stream is `ctx.modelRegistry.streamSimple` (out-of-band, floor-safe), with `reasoning` set from config and credentials resolved by Pi at request time — `auth.json` is never read.
+- **Usage billing**: the delegation is out-of-band, so Pi never sees its tokens or cost. On hosts that expose `pi.appendUsage()` (Pi `1.8.0`+), a `type: "usage"` entry (`kind: "relay"`) is appended per fresh (non-cached) call and `opl-footer` bills it. On the `1.0.0` floor and older hosts the append is skipped (the call is gated on the method's presence).
 
 ## Caching
 

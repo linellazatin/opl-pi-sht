@@ -443,8 +443,8 @@ export default function questionnaire(pi: ExtensionAPI) {
 		},
 
 		renderResult(result, _options, theme, _context) {
-			// `isError` on tool results is newer than the declared floor: pi 0.87.x does not carry
-			// it in its types, and an older host leaves it undefined, which reads as "not an error".
+			// `isError` on tool results is not on every host the extension supports; an older
+			// host leaves it undefined, which must read as "not an error", not crash.
 			if ((result as { isError?: boolean }).isError) {
 				const text = result.content[0];
 				return new Text(theme.fg("error", text?.type === "text" ? text.text : ""), 0, 0);

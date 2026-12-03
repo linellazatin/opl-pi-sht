@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1] - Pi 1.8.0 validation and out-of-band usage recording
+
+- **`opl-relay` / `opl-init`**: record out-of-band delegation usage on hosts that expose `pi.appendUsage()` (Pi `1.8.0`+). The `vision` relay and the `/init` refinement run through `ctx.modelRegistry.streamSimple`, which Pi never sees, so their tokens and cost previously vanished from the footer. Both now append a `type: "usage"` branch entry (`kind: "relay"` / `kind: "init-refine"`) that `opl-footer` already bills. The append is gated on the method's presence, so the `1.0.0` floor and older hosts no-op.
+- **Docs**: point the stale `0.86`/`0.87` floor comments at the `1.0.0` floor, and add `1.8.0` to the `opl-input` pi-tui marker pin.
+- **CI**: advance the rolling host leg from Pi `~1.7.0` to `~1.8.0` and its rolling minimum to `[1,8,0]`, so the suite now validates Pi `1.8.0`. The locked `1.5.2` baseline and the `1.0.0` floor leg are unchanged.
+- **Compatibility**: re-assessed against Pi `1.8.0` on the managed host. Its new surfaces (`appendUsage`, `decodePrintableKey`, `SHELL_COMMAND_ENV_VAR`, `getCustomSessionDir()`) and breaking changes (`getShellConfig` Windows transport, `SessionManager.open` session-dir default, `openrouter-images` rename) are none referenced by the extensions; all 13 extensions load and the full suite passes on `1.8.0`. Floor remains `1.0.0`.
+
 ## [0.4.0] - opl-relay: modular routing layer, vision relay
 
 - **`opl-relay`** (new): a routing layer that delegates capabilities to other models, so a text-only active model can use them. v1 implements the `vision` route.

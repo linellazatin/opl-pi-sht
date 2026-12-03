@@ -52,6 +52,7 @@ export async function relayVisionImage(
   prompt: string,
   timeoutMs: number,
   callerSignal?: AbortSignal,
+  pi?: ExtensionAPI,
 ): Promise<RelayResult | null> {
   const cfg = loadRelayConfig();
   const v = cfg.routes.vision;
@@ -77,6 +78,15 @@ export async function relayVisionImage(
     });
     const result = await stream.result();
     if (!result || result.stopReason === "error" || result.stopReason === "aborted") return null;
+    // The relay call is out-of-band: Pi never sees it, so its tokens/cost vanish from the
+    // footer unless we record them. appendUsage lands a type:"usage" entry on the branch,
+    // which opl-footer already bills. Gated: the method is new in 1.8.0 and absent on the
+    // 1.0.0 floor, so cast through the narrow capability instead of the host ExtensionAPI
+    // (which typechecks against the older lockfile host).
+    const append = (pi as unknown as { appendUsage?: (record: { kind: string; provider?: string; model?: string; usage: unknown; note?: string }) => void } | undefined)?.appendUsage;
+    if (result.usage && typeof append === "function") {
+      append({ kind: "relay", provider: model.provider, model: model.id, usage: result.usage });
+    }
     const text = (result.content ?? [])
       .filter((block): block is { type: "text"; text: string } => block.type === "text")
       .map((block) => block.text)
@@ -157,7 +167,7 @@ export default function relayExtension(pi: ExtensionAPI): void {
       const source = resolveImageSource(params.image, ctx.cwd, v.maxImageBytes);
       if (!source.ok) return toolError(source.error);
 
-      const result = await relayVisionImage(ctx, source.source, params.prompt, v.timeoutMs, signal);
+      const result = await relayVisionImage(ctx, source.source, params.prompt, v.timeoutMs, signal, pi);
       if (!result) {
         return toolError(
           `vision relay to ${v.provider}/${v.model} failed (timeout, network error, or no credentials). The image was not analyzed.`,
@@ -200,7 +210,7 @@ export default function relayExtension(pi: ExtensionAPI): void {
       notifyOnce(ctx, "read-unavailable", "opl-relay: vision route is unconfigured or disabled; that read result's image is not visible to this model.");
       return;
     }
-    const result = await relayVisionImage(ctx, { data: image.data, mimeType: image.mimeType }, v.readPrompt, v.autoTimeoutMs);
+    const result = await relayVisionImage(ctx, { data: image.data, mimeType: image.mimeType }, v.readPrompt, v.autoTimeoutMs, undefined, pi);
     if (!result) {
       notifyOnce(ctx, "read-failed", `opl-relay: image analysis via ${v.provider}/${v.model} failed; the read result keeps Pi's "(image omitted)" note.`);
       return;
@@ -233,7 +243,7 @@ export default function relayExtension(pi: ExtensionAPI): void {
         kept.push(image);
         continue;
       }
-      const result = await relayVisionImage(ctx, { data: image.data, mimeType: image.mimeType }, v.attachPrompt, remaining);
+      const result = await relayVisionImage(ctx, { data: image.data, mimeType: image.mimeType }, v.attachPrompt, remaining, undefined, pi);
       if (result) {
         text = appendBlock(text, formatRelayResult(result.modelRef, result.text, result.cached));
       } else {

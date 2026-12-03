@@ -92,14 +92,14 @@ test("release delegates validation to validate.yml instead of re-running the sui
   assert.match(scopes, /permissions:\n      id-token: write\n      contents: write/, "publishing keeps its OIDC and release scopes");
 });
 
-test("rolling compatibility CI selects Pi 1.7 patches and rejects managed-host leakage", () => {
+test("rolling compatibility CI selects Pi 1.8 patches and rejects managed-host leakage", () => {
   const workflow = readFileSync(join(ROOT, ".github/workflows/validate.yml"), "utf8");
   const hosts = jobBlock(workflow, "hosts");
   assert.ok(hosts, "keep the rolling and floor host matrix job");
   const current = hosts.split("Pin the declared floor")[0];
   assert.ok(current, "keep the rolling compatibility leg");
   for (const name of ["pi-coding-agent", "pi-ai", "pi-tui"]) {
-    assert.ok(current.includes(`@earendil-works/${name}@~1.7.0`), `${name} must track 1.7.x`);
+    assert.ok(current.includes(`@earendil-works/${name}@~1.8.0`), `${name} must track 1.8.x`);
   }
   assert.match(current, /--package-lock=false/, "rolling selection must not be pinned by the lockfile");
   assert.match(current, /PI_MANAGED_INSTALL_ROOT:/);
