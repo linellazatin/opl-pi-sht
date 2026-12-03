@@ -578,7 +578,7 @@ export default function footer(pi: ExtensionAPI) {
     const effectiveConfig = getEffectiveConfig();
     const colors = effectiveConfig.colors ?? getDefaultColors();
 
-    // Prefer Pi's canonical context usage (0.87). Immediately after compaction it is
+    // Prefer Pi's canonical context usage. Immediately after compaction it is
     // null until the next assistant reply, so estimate the rebuilt projection instead.
     const usage = typeof ctx.getContextUsage === "function" ? ctx.getContextUsage() : undefined;
     const contextWindow = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
