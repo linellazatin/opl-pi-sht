@@ -49,15 +49,16 @@ function visionConfig(extra = {}) {
 const textOnlyModel = { provider: "local", id: "text-only", input: ["text"] };
 const multiModel = { provider: "local", id: "multi", input: ["text", "image"] };
 
-function mount({ model = textOnlyModel, stream, input = ["text", "image"], authOk = true } = {}) {
+function mount({ model = textOnlyModel, stream, input = ["text", "image"], authOk = true, recordUsage = false } = {}) {
   const calls = { count: 0 };
   const notes = [];
+  const appended = [];
   const registry = {
     find: (p, m) => ({ provider: p, id: m, input }),
     streamSimple: (m, context, options) => {
       calls.count++;
       if (stream) return stream(m, context, options, calls);
-      return { result: async () => ({ stopReason: "stop", content: [{ type: "text", text: "DESC" }] }) };
+      return { result: async () => ({ stopReason: "stop", content: [{ type: "text", text: "DESC" }], ...(recordUsage ? { usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { input: 0.001, output: 0.001, cacheRead: 0, cacheWrite: 0, total: 0.002 } } } : {}) }) };
     },
     hasConfiguredAuth: () => authOk,
   };
@@ -75,6 +76,7 @@ function mount({ model = textOnlyModel, stream, input = ["text", "image"], authO
       active.length = 0;
       active.push(...list);
     },
+    ...(recordUsage ? { appendUsage: (r) => appended.push(r) } : {}),
   };
   const ctx = {
     model,
@@ -94,6 +96,7 @@ function mount({ model = textOnlyModel, stream, input = ["text", "image"], authO
     active,
     tools,
     ctx,
+    appended,
     shutdown,
     fire: async (name, event, useCtx = ctx) => {
       const hs = handlers.get(name) ?? [];
@@ -146,6 +149,22 @@ test("opl_relay delegates the image, then serves repeats from cache", async () =
   const third = await tool.execute("3", { route: "vision", image: "shot.png", prompt: "Describe" }, undefined, undefined, s.ctx);
   assert.equal(s.calls.count, 2, "session_shutdown clears the cache");
   assert.equal(third.details.cached, false);
+});
+
+test("opl_relay records out-of-band usage via appendUsage when the host provides it", async () => {
+  writeConfig(visionConfig());
+  const file = join(cwdDir, "shot.png");
+  writeFileSync(file, Buffer.from(PNG_B64, "base64"));
+  const s = mount({ recordUsage: true });
+  const first = await s.tools.get("opl_relay").execute("1", { route: "vision", image: "shot.png", prompt: "Describe" }, undefined, undefined, s.ctx);
+  assert.equal(first.details.cached, false);
+  assert.equal(s.appended.length, 1, "a fresh relay call must record its usage");
+  assert.equal(s.appended[0].kind, "relay");
+  assert.equal(s.appended[0].provider, "openai");
+  assert.equal(s.appended[0].model, "gpt-4o");
+  assert.equal(s.appended[0].usage.input, 10);
+  await s.tools.get("opl_relay").execute("2", { route: "vision", image: "shot.png", prompt: "Describe" }, undefined, undefined, s.ctx);
+  assert.equal(s.appended.length, 1, "a cache hit must not re-record usage");
 });
 
 test("opl_relay errors clearly: unconfigured, unknown model, non-vision model, missing file, oversize, failed stream", async () => {
