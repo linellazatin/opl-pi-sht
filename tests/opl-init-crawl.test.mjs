@@ -89,6 +89,44 @@ test("successful refine: fenced + smuggled-marker output is finalized and reload
   }
 });
 
+test("successful refine records out-of-band usage via appendUsage when the host provides it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "opl-init-usage-"));
+  try {
+    writeFileSync(join(root, "a.ts"), "export {};\n");
+    const appended = [];
+    const pi = {
+      commands: {},
+      registerCommand(name, definition) { pi.commands.init = definition; },
+      sendUserMessage() { throw new Error("must never inject a user message"); },
+      appendUsage: (r) => appended.push(r),
+    };
+    const ctx = {
+      cwd: root,
+      model: { provider: "fake", id: "fake-model" },
+      isIdle: () => true,
+      reload: async () => {},
+      ui: { notify() {} },
+      modelRegistry: {
+        streamSimple: () => ({
+          result: async () => ({
+            content: [{ type: "text", text: "# Guide\n## Operational notes\nRefined.\n" }],
+            stopReason: "stop",
+            usage: { input: 7, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+          }),
+        }),
+      },
+    };
+    await runInit(ctx, pi);
+    assert.equal(appended.length, 1, "the refinement call must record its usage");
+    assert.equal(appended[0].kind, "init-refine");
+    assert.equal(appended[0].provider, "fake");
+    assert.equal(appended[0].model, "fake-model");
+    assert.equal(appended[0].usage.input, 7);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("stale guide with a streaming agent: waits for idle and fingerprints the settled tree", async () => {
   const root = mkdtempSync(join(tmpdir(), "opl-init-idle-"));
   try {

@@ -567,7 +567,7 @@ function finalizeRefinedGuide(text: string, marker: string): string {
 // (the old injected turn was Esc-cancellable; this replaces that escape hatch).
 const REFINE_TIMEOUT_MS = 120000;
 
-async function refineGuide(ctx: any, evidence: string, marker: string): Promise<string | null> {
+async function refineGuide(ctx: any, evidence: string, marker: string, pi?: ExtensionAPI): Promise<string | null> {
   const model = ctx.model;
   if (!model || typeof ctx.modelRegistry?.streamSimple !== "function") return null;
   ctx.ui?.notify?.("opl-init: refining the guide with the current model...", "info");
@@ -581,6 +581,13 @@ async function refineGuide(ctx: any, evidence: string, marker: string): Promise<
     );
     const result = await stream.result();
     if (!result || result.stopReason === "error" || result.stopReason === "aborted") return null;
+    // The refinement runs out-of-band: Pi never sees it, so record its tokens/cost for the
+    // footer. Gated: the method is new in 1.8.0 and absent on the 1.0.0 floor, so cast
+    // through the narrow capability instead of the host ExtensionAPI.
+    const append = (pi as unknown as { appendUsage?: (record: { kind: string; provider?: string; model?: string; usage: unknown; note?: string }) => void } | undefined)?.appendUsage;
+    if (result.usage && typeof append === "function") {
+      append({ kind: "init-refine", provider: model.provider, model: model.id, usage: result.usage });
+    }
     const text = (result.content ?? [])
       .filter((part: any) => part.type === "text")
       .map((part: any) => part.text)
@@ -686,7 +693,7 @@ export default function (pi: ExtensionAPI) {
       }
       const crawlResult = crawl(root);
       const baseline = buildGuide(root, crawlResult, marker);
-      const refined = await refineGuide(ctx, evidencePacket(root, baseline, crawlResult), marker);
+      const refined = await refineGuide(ctx, evidencePacket(root, baseline, crawlResult), marker, pi);
 
       try {
         const latest = existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : null;
