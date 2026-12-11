@@ -12,6 +12,7 @@ import { cavemanSegment } from "./caveman.js";
 import { planModeSegment } from "./plan-mode.js";
 import { chatModeSegment } from "./chat-mode.js";
 import { modeSwitcherSegment } from "./mode-switcher.js";
+import { guardStatusSegment } from "./guard-status.js";
 import { sessionStatsSegment, perfStatsSegment } from "./session-stats.js";
 import { compactionsSegment } from "./compactions.js";
 import { statusSegment } from "./status.js";
@@ -37,6 +38,7 @@ const SEGMENTS = {
   plan_mode: planModeSegment,
   chat_mode: chatModeSegment,
   mode_switcher: modeSwitcherSegment,
+  guard_status: guardStatusSegment,
   session_stats: sessionStatsSegment,
   compactions: compactionsSegment,
   perf_stats: perfStatsSegment,

@@ -44,12 +44,12 @@ jobs:
   # only in which host they install and how they pin it. `fail-fast: false` keeps a floor
   # failure from hiding a current-host failure, and vice versa.
   #
-  # Rolling 1.8.x is separate from the reproducible lockfile: resolve the tilde range afresh,
+  # Rolling 1.9.x is separate from the reproducible lockfile: resolve the tilde range afresh,
   # report all three versions, and require the loader to use that devDependency rather than a
   # managed install on the runner.
   #
-  # The package declares a floor of pi >=1.0.0. The floor leg pins all three host packages to
-  # that floor, so the floor is exercised instead of only asserted. The machine's managed pi
+  # The package declares a floor of pi >=1.0.0. The floor leg pins the complete Pi cohort
+  # because Pi 1.0.0's caret dependencies can otherwise resolve newer, incompatible internals. The machine's managed pi
   # install must not leak in: without neutralising PI_MANAGED_INSTALL_ROOT the loader prefers
   # it and the floor never runs. OPL_PI_HOST_SOURCE makes that preference a hard failure
   # rather than a silently greener job, so each leg pins the host it selected - the rolling leg
@@ -77,13 +77,13 @@ jobs:
           cache: npm
       - uses: oven-sh/setup-bun@v2
       - run: npm ci
-      - name: Resolve current Pi 1.8.x
+      - name: Resolve current Pi 1.9.x
         if: matrix.host == 'current'
         run: >
           npm install --no-save --package-lock=false --no-audit --no-fund
-          '@earendil-works/pi-coding-agent@~1.8.0'
-          '@earendil-works/pi-tui@~1.8.0'
-          '@earendil-works/pi-ai@~1.8.0'
+          '@earendil-works/pi-coding-agent@~1.9.0'
+          '@earendil-works/pi-tui@~1.9.0'
+          '@earendil-works/pi-ai@~1.9.0'
       - name: Report resolved versions and require the selected host
         if: matrix.host == 'current'
         run: |
@@ -96,7 +96,7 @@ jobs:
           const req = createRequire(process.cwd() + "/");
           const [version] = process.argv.slice(2);
           // Minimum verified release for this rolling leg, separate from the compatibility floor.
-          const MINIMUM = [1, 8, 0];
+          const MINIMUM = [1, 9, 1];
           if (!/^\d+\.\d+\.\d+$/.test(version)) {
             console.error(`Rolling job resolved pi-coding-agent "${version}"; expected a stable x.y.z release.`);
             process.exit(1);
@@ -108,8 +108,15 @@ jobs:
             console.error("Either the tilde range stopped tracking the verified release or the registry rolled back.");
             process.exit(1);
           }
+          if (got[0] !== MINIMUM[0] || got[1] !== MINIMUM[1]) {
+            throw new Error(`Rolling job resolved Pi ${version} outside the expected minor line.`);
+          }
           const rows = ["pi-coding-agent", "pi-tui", "pi-ai"]
-            .map((name) => `- ${name}: ${req(`./node_modules/@earendil-works/${name}/package.json`).version}`)
+            .map((name) => {
+              const resolved = req(`./node_modules/@earendil-works/${name}/package.json`).version;
+              if (resolved !== version) throw new Error(`${name} resolved ${resolved}; expected Pi cohort ${version}.`);
+              return `- ${name}: ${resolved}`;
+            })
             .join("\n");
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Resolved Pi host (requirement >= ${MINIMUM.join(".")})\n${rows}\n`);
           NODE
@@ -119,10 +126,15 @@ jobs:
       - name: Pin the declared floor and its selected host
         if: matrix.host == 'floor'
         run: |
-          npm install --no-save --no-audit --no-fund \
+          npm install --no-save --package-lock=false --no-audit --no-fund \
             @earendil-works/pi-coding-agent@1.0.0 \
             @earendil-works/pi-tui@1.0.0 \
             @earendil-works/pi-ai@1.0.0 \
+            @earendil-works/pi-agent-core@1.0.0 \
+            @earendil-works/pi-codemode@1.0.0 \
+            @earendil-works/pi-mcp@1.0.0 \
+            @earendil-works/pi-telemetry@1.0.0 \
+            @earendil-works/chord@1.0.0 \
             typebox@1.3.27
           echo "OPL_PI_HOST_SOURCE=devDependency pi 1.0.0" >> "$GITHUB_ENV"
       - name: Typecheck

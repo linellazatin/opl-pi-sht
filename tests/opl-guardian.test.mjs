@@ -10,7 +10,7 @@ import {
   guardAssistantMessage,
   isMalformedToolCall,
 } from "../extensions/opl-guardian/guardian.ts";
-import { guardMessageEnd } from "../extensions/opl-guardian/index.ts";
+import guardian, { guardMessageEnd } from "../extensions/opl-guardian/index.ts";
 import { DEFAULT_CONFIG, parseGuardianConfig } from "../extensions/opl-guardian/config.ts";
 import { getProtectedPathBlock, hasPendingUserWork, matchesProtectedPath } from "../extensions/opl-guardian/policies.ts";
 import {
@@ -568,6 +568,146 @@ test("protected Bash paths block before dangerous-command prompts", async () => 
   const result = await handler({ type: "tool_call", toolCallId: "call_test", toolName: "bash", input: { command: "cat .env" } }, context);
   assert.equal(result.block, true);
   assert.equal(state.prompts, 0);
+});
+
+test("Bash approval states vary only the approval step, including nested calls", async () => {
+  const { config } = parseGuardianConfig({ permissionGate: { patterns: ["fixture"] } });
+  let matches = 0;
+  config.permissionGate.patterns[0].test = () => { matches++; return true; };
+  const event = { type: "tool_call", toolCallId: "p/1", parentToolCallId: "p", toolName: "bash", input: { command: "echo fixture-private" } };
+  for (const mode of ["on", "auto-approve", "off"]) {
+    const handler = createToolCallHandler(config, () => mode);
+    const { context, state } = fakeToolContext({ choice: "no" });
+    const before = matches;
+    const result = await handler(event, context);
+    assert.equal(result?.block, mode === "on" ? true : undefined, mode);
+    assert.equal(matches - before, mode === "off" ? 0 : 1, mode);
+    assert.equal(state.prompts, mode === "on" ? 1 : 0, mode);
+    if (mode === "auto-approve") {
+      assert.equal(state.notifications.length, 1);
+      assert.match(state.notifications[0].message, /auto-approved/i);
+      assert.doesNotMatch(state.notifications[0].message, /fixture-private/);
+    }
+    if (mode === "off") assert.equal(state.notifications.length, 0);
+    assert.equal((await handler({ ...event, toolCallId: "" }, context)).block, true);
+    assert.equal((await handler({ ...event, input: { command: [] } }, context)).block, true);
+    assert.equal((await handler({ ...event, input: { command: "echo fixture .env" } }, context)).block, true);
+    assert.equal(matches - before, mode === "off" ? 0 : 1, "hard denials precede matching");
+    assert.equal((await handler(event, fakeToolContext({ hasUI: false }).context)).block, true);
+  }
+  const { context, state } = fakeToolContext();
+  const auto = createToolCallHandler(parseGuardianConfig({}).config, () => "auto-approve");
+  assert.equal(await auto(event, context), undefined);
+  assert.equal(state.notifications.length, 0, "nonmatches are silent");
+});
+
+test("Guardian validates and defaults the cycle shortcut", () => {
+  for (const raw of [null, "", "  ", 5, "ctrl alt g"]) {
+    const { config, warnings } = parseGuardianConfig({ shortcuts: { cycleGuard: raw } });
+    assert.equal(config.shortcuts.cycleGuard, "ctrl+alt+g");
+    assert.ok(warnings.length);
+  }
+  assert.equal(parseGuardianConfig({ shortcuts: { cycleGuard: "ctrl+alt+j" } }).config.shortcuts.cycleGuard, "ctrl+alt+j");
+});
+
+test("operator controls cycle, select, refuse busy/headless transitions and reset", async () => {
+  const agentDir = await mkdtemp(join(tmpdir(), "opl-guardian-controls-"));
+  const previousDir = process.env.PI_CODING_AGENT_DIR;
+  const previous = globalThis.__oplGuardian;
+  const previousRender = globalThis.__footerRequestRender;
+  const draws = [];
+  globalThis.__footerRequestRender = () => draws.push(globalThis.__oplGuardian?.mode);
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  const handlers = new Map();
+  const commands = new Map();
+  const shortcuts = new Map();
+  let idle = true;
+  let choice;
+  let prompts = 0;
+  const notices = [];
+  const context = { hasUI: true, isIdle: () => idle, ui: {
+    select: async () => { prompts++; return typeof choice === "function" ? choice() : choice; },
+    notify: (text) => notices.push(text),
+  } };
+  const pi = {
+    on: (name, run) => handlers.set(name, run),
+    registerCommand: (name, value) => commands.set(name, value.handler),
+    registerShortcut: (key, value) => shortcuts.set(key, value.handler),
+  };
+  const fire = (name) => handlers.get(name)({}, context);
+  const mode = () => globalThis.__oplGuardian?.mode;
+  try {
+    guardian(pi);
+    await fire("session_start");
+    const cycle = shortcuts.get("ctrl+alt+g");
+    const pick = commands.get("guard");
+    assert.equal(mode(), "on");
+    assert.equal(typeof cycle, "function");
+    for (const expected of ["auto-approve", "off", "on"]) {
+      await cycle(context);
+      assert.equal(mode(), expected);
+    }
+    assert.deepEqual(draws, ["on", "auto-approve", "off", "on"], "one immediate redraw per change");
+    assert.equal(notices.length, 3, "controls announce each change independently of the footer");
+    globalThis.__footerRequestRender = () => { throw new Error("detached footer"); };
+    choice = "Off (Bash prompts only)";
+    await pick("", context);
+    assert.equal(mode(), "off");
+    choice = undefined;
+    await pick("", context);
+    assert.equal(mode(), "off");
+    idle = false;
+    choice = "On";
+    const before = prompts;
+    await pick("", context);
+    await cycle(context);
+    assert.equal(prompts, before);
+    assert.equal(mode(), "off");
+    idle = true;
+    const headless = { ...context, hasUI: false };
+    await pick("", headless);
+    await cycle(headless);
+    assert.equal(prompts, before);
+    assert.equal(mode(), "off");
+    choice = () => { idle = false; return "On"; };
+    await pick("", context);
+    assert.equal(mode(), "off", "busy after the picker opens");
+    idle = true;
+    choice = async () => { await fire("agent_start"); return "On"; };
+    await pick("", context);
+    assert.equal(mode(), "off", "a run began while the picker was open even if already idle again");
+    choice = async () => {
+      await fire("session_shutdown");
+      assert.equal(mode(), undefined);
+      await fire("session_start");
+      return "Auto-approve";
+    };
+    await pick("", context);
+    assert.equal(mode(), "on", "a stale picker cannot relax a new session");
+    choice = () => { throw new Error("UI unavailable"); };
+    await pick("", context);
+    assert.equal(mode(), "on");
+    await fire("session_shutdown");
+    await cycle(context);
+    assert.equal(mode(), undefined);
+
+    await mkdir(join(agentDir, "configs"));
+    await writeFile(join(agentDir, "configs", "opl-guardian.json"), JSON.stringify({ shortcuts: { cycleGuard: "ctrl+alt+j" } }));
+    shortcuts.clear();
+    guardian(pi);
+    assert.deepEqual([...shortcuts.keys()], ["ctrl+alt+j"]);
+    await fire("session_start");
+    assert.equal(mode(), "on", "a new extension instance starts on");
+    await fire("session_shutdown");
+  } finally {
+    if (previous === undefined) delete globalThis.__oplGuardian;
+    else globalThis.__oplGuardian = previous;
+    if (previousRender === undefined) delete globalThis.__footerRequestRender;
+    else globalThis.__footerRequestRender = previousRender;
+    if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousDir;
+    await rm(agentDir, { recursive: true, force: true });
+  }
 });
 
 function sessionEntry(role) {

@@ -17,6 +17,7 @@ import { modeSwitcherSegment } from "../extensions/opl-footer/segments/mode-swit
 import { planModeSegment } from "../extensions/opl-footer/segments/plan-mode.ts";
 import { chatModeSegment } from "../extensions/opl-footer/segments/chat-mode.ts";
 import { cavemanSegment } from "../extensions/opl-footer/segments/caveman.ts";
+import { renderSegment } from "../extensions/opl-footer/segments/index.ts";
 
 const theme = { fg: (_name, text) => text };
 const ctx = { theme };
@@ -100,6 +101,24 @@ test("the footer mode segment only honours a well-formed state", () => {
       const out = modeSwitcherSegment.render(ctx);
       assert.equal(out.visible, visible, `${String(value)}: ${note ?? ""}`);
       if (expect) assert.match(out.content, expect, `${String(value)}: ${note ?? ""}`);
+    });
+  }
+});
+
+test("the Guardian segment displays only known live approval states", () => {
+  const cases = [
+    [{ mode: "on" }, "Guard: On"],
+    [{ mode: "auto-approve" }, "Guard: Auto-approve"],
+    [{ mode: "off" }, "Guard: Off"],
+    [{ mode: "unknown" }, ""],
+    [{ mode: ["off"] }, ""],
+    ["on", ""],
+    [null, ""],
+    [undefined, ""],
+  ];
+  for (const [value, content] of cases) {
+    withGlobal("__oplGuardian", value, () => {
+      assert.deepEqual(renderSegment("guard_status", ctx), { content, visible: !!content });
     });
   }
 });

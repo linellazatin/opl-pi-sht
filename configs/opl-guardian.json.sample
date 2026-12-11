@@ -1,5 +1,8 @@
 {
   "_comment": "Copy to ~/.pi/agent/configs/opl-guardian.json and customize. This replaces standalone permission-gate, protected-paths, and confirm-destructive settings.",
+  "shortcuts": {
+    "cycleGuard": "ctrl+alt+g"
+  },
   "permissionGate": {
     "patterns": [
       "\\brm\\s+(?:(?:-[a-z]+|--[a-z-]+)\\s+)*(?:-[a-z]*r[a-z]*|--recursive)(?=\\s|$)",

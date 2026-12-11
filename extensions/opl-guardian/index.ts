@@ -27,6 +27,22 @@ import { getProtectedPathBlock, hasPendingUserWork } from "./policies.js";
 
 const RED = "\u001b[31m";
 const RESET_FOREGROUND = "\u001b[39m";
+const BASH_APPROVAL_MODES = ["on", "auto-approve", "off"] as const;
+type BashApprovalMode = typeof BASH_APPROVAL_MODES[number];
+const APPROVAL_LABELS: Record<BashApprovalMode, string> = { on: "On", "auto-approve": "Auto-approve", off: "Off" };
+const PICKER_LABELS = { ...APPROVAL_LABELS, off: "Off (Bash prompts only)" };
+
+function publishApprovalMode(mode?: BashApprovalMode): void {
+  const seam = globalThis as Record<string, unknown>;
+  if (mode === undefined) delete seam.__oplGuardian;
+  else seam.__oplGuardian = { mode };
+  try {
+    const requestRender = seam.__footerRequestRender;
+    if (typeof requestRender === "function") requestRender();
+  } catch {
+    // The footer may already be torn down.
+  }
+}
 
 function red(text: string): string {
   return `${RED}${text}${RESET_FOREGROUND}`;
@@ -111,7 +127,7 @@ export async function guardMessageEnd(
   };
 }
 
-export function createToolCallHandler(config: GuardianConfig) {
+export function createToolCallHandler(config: GuardianConfig, getApprovalMode: () => BashApprovalMode = () => "on") {
   return async (event: ToolCallEvent, ctx: ExtensionContext) => {
     // Defense in depth: createMessageEndHandler already drops malformed tool calls
     // (blank id or name) before they reach execution, but block any that still get
@@ -147,9 +163,13 @@ export function createToolCallHandler(config: GuardianConfig) {
       }
     }
 
-    if (!isToolCallEventType("bash", event) ||
-      typeof event.input.command !== "string" ||
-      !config.permissionGate.patterns.some((pattern) => pattern.test(event.input.command))) return undefined;
+    if (!isToolCallEventType("bash", event)) return undefined;
+    const mode = ctx.hasUI ? getApprovalMode() : "on";
+    if (mode === "off" || !config.permissionGate.patterns.some((pattern) => pattern.test(event.input.command))) return undefined;
+    if (mode === "auto-approve") {
+      ctx.ui.notify(red("[opl-guardian] Auto-approved a Bash command matching the approval gate."), "warning");
+      return undefined;
+    }
 
     if (!ctx.hasUI) {
       if (!config.permissionGate.blockWithoutUI) return undefined;
@@ -236,13 +256,65 @@ export function createSessionBeforeForkHandler(config: GuardianConfig) {
 
 export default function (pi: ExtensionAPI) {
   const { config, warnings } = loadGuardianConfig();
+  let mode: BashApprovalMode = "on";
+  let active = false;
+  let revision = 0;
+
+  function canChange(ctx: ExtensionContext): boolean {
+    return active && ctx.hasUI && ctx.isIdle();
+  }
+
+  function setMode(next: BashApprovalMode, ctx: ExtensionContext): void {
+    if (next === mode) return;
+    mode = next;
+    revision++;
+    publishApprovalMode(mode);
+    ctx.ui.notify(red(`[opl-guardian] Guard: ${APPROVAL_LABELS[mode]} (Bash approval).`), "info");
+  }
+
   pi.on("session_start", async (_event, ctx) => {
+    active = true;
+    revision++;
+    mode = "on";
+    publishApprovalMode(mode);
     if (warnings.length && ctx.hasUI) {
       ctx.ui.notify(red(`[opl-guardian] Configuration warning(s):\n${warnings.join("\n")}`), "warning");
     }
   });
+  pi.on("session_shutdown", () => {
+    active = false;
+    revision++;
+    mode = "on";
+    publishApprovalMode();
+  });
+  pi.on("agent_start", () => { revision++; });
 
-  pi.on("tool_call", createToolCallHandler(config));
+  pi.registerCommand("guard", {
+    description: "Select Guardian's Bash approval mode (other protections stay active)",
+    handler: async (_args, ctx) => {
+      if (!canChange(ctx)) return;
+      const openedAt = revision;
+      let choice: string | undefined;
+      try {
+        choice = await ctx.ui.select(red(`Guardian Bash approval (current: ${APPROVAL_LABELS[mode]})`), BASH_APPROVAL_MODES.map((value) => PICKER_LABELS[value]));
+      } catch {
+        return;
+      }
+      if (revision !== openedAt || !canChange(ctx)) return;
+      const next = BASH_APPROVAL_MODES.find((value) => PICKER_LABELS[value] === choice);
+      if (next) setMode(next, ctx);
+    },
+  });
+  pi.registerShortcut(config.shortcuts.cycleGuard, {
+    description: "Cycle Guardian's Bash approval mode",
+    handler: (ctx) => {
+      if (!canChange(ctx)) return;
+      const next = BASH_APPROVAL_MODES[(BASH_APPROVAL_MODES.indexOf(mode) + 1) % BASH_APPROVAL_MODES.length];
+      if (next) setMode(next, ctx);
+    },
+  });
+
+  pi.on("tool_call", createToolCallHandler(config, () => mode));
   pi.on("session_before_switch", createSessionBeforeSwitchHandler(config));
   pi.on("session_before_fork", createSessionBeforeForkHandler(config));
   pi.on("message_end", createMessageEndHandler(config));

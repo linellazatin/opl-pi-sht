@@ -92,14 +92,14 @@ test("release delegates validation to validate.yml instead of re-running the sui
   assert.match(scopes, /permissions:\n      id-token: write\n      contents: write/, "publishing keeps its OIDC and release scopes");
 });
 
-test("rolling compatibility CI selects Pi 1.8 patches and rejects managed-host leakage", () => {
+test("rolling compatibility CI selects Pi 1.9 patches and rejects managed-host leakage", () => {
   const workflow = readFileSync(join(ROOT, ".github/workflows/validate.yml"), "utf8");
   const hosts = jobBlock(workflow, "hosts");
   assert.ok(hosts, "keep the rolling and floor host matrix job");
   const current = hosts.split("Pin the declared floor")[0];
   assert.ok(current, "keep the rolling compatibility leg");
   for (const name of ["pi-coding-agent", "pi-ai", "pi-tui"]) {
-    assert.ok(current.includes(`@earendil-works/${name}@~1.8.0`), `${name} must track 1.8.x`);
+    assert.ok(current.includes(`@earendil-works/${name}@~1.9.0`), `${name} must track 1.9.x`);
   }
   assert.match(current, /--package-lock=false/, "rolling selection must not be pinned by the lockfile");
   assert.match(current, /PI_MANAGED_INSTALL_ROOT:/);
@@ -118,9 +118,12 @@ test("rolling compatibility CI selects Pi 1.8 patches and rejects managed-host l
     const range = rangeMatch.slice(1).map(Number);
     assert.deepEqual(minimum.slice(0, 2), range.slice(0, 2), "the asserted minimum must stay inside the rolling range");
     assert.ok(minimum[2] >= range[2], "the minimum may not precede the range it is checked against");
+    assert.deepEqual(minimum, [1, 9, 1], "the rolling lane must not regress below the verified patch");
   }
   assert.match(workflow, /npm ci/);
-  assert.match(workflow, /pi-coding-agent@1\.0\.0/);
+  for (const name of ["pi-coding-agent", "pi-ai", "pi-tui", "pi-agent-core", "pi-codemode", "pi-mcp", "pi-telemetry", "chord"]) {
+    assert.ok(hosts.includes(`@earendil-works/${name}@1.0.0`), `${name} must stay on the exact floor cohort`);
+  }
   assert.match(workflow, /typebox@1\.3\.27/);
   assert.match(hosts, /fail-fast: false/, "a floor failure must not hide a current-host failure");
   // Both legs pin the host they selected through GITHUB_ENV. A step-level OPL_PI_HOST_SOURCE

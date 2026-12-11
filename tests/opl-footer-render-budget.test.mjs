@@ -87,7 +87,7 @@ async function mount({ config = {}, throwOn = null, branchRef = { value: [] }, p
     fire: async (name, event) => {
       for (const handler of handlers.get(name) ?? []) await handler(event, ctx);
     },
-    render: () => component.render(120),
+    render: (width = 120) => component.render(width),
     dispose() {
       clearUserConfigCache();
       if (prev === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -107,6 +107,24 @@ const singleRow = (segments) => ({
 });
 
 const dividers = (lines) => lines.filter((l) => /^─+$/.test(stripAnsi(l))).length;
+
+test("Guardian status stays within the row budget and leaves no divider when absent", async () => {
+  const previous = globalThis.__oplGuardian;
+  const h = await mount({ config: { ...singleRow(["mode_switcher"]), row2LeftSegments: ["guard_status"] } });
+  try {
+    delete globalThis.__oplGuardian;
+    assert.equal(dividers(h.render()), 0);
+    assert.doesNotMatch(h.render().join("\n"), /Guard:/);
+    globalThis.__oplGuardian = { mode: "auto-approve" };
+    assert.equal(dividers(h.render()), 1);
+    assert.match(h.render().join("\n"), /Guard: Auto-approve/);
+    assert.ok(h.render(12).every((line) => stripAnsi(line).length <= 12));
+  } finally {
+    if (previous === undefined) delete globalThis.__oplGuardian;
+    else globalThis.__oplGuardian = previous;
+    h.dispose();
+  }
+});
 
 test("compactions initializes from compaction entries when resuming a session", async () => {
   const branchRef = { value: Array.from({ length: 11 }, () => ({ type: "compaction" })) };

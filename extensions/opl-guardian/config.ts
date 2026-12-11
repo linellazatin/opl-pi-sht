@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { Key, type KeyId } from "@earendil-works/pi-tui";
 
 export type Op = "read" | "write" | "edit" | "bash";
 
@@ -23,6 +24,7 @@ export interface GuardianLogging {
 }
 
 export interface GuardianConfig {
+  shortcuts: { cycleGuard: KeyId };
   permissionGate: {
     patterns: RegExp[];
     blockWithoutUI: boolean;
@@ -60,7 +62,10 @@ const DEFAULT_PATHS: PathEntry[] = [
   { path: "~/.pi/agent/auth.json", deny: ["read", "write", "edit", "bash"] },
 ];
 
+const DEFAULT_CYCLE_GUARD = Key.ctrlAlt("g");
+
 export const DEFAULT_CONFIG: GuardianConfig = {
+  shortcuts: { cycleGuard: DEFAULT_CYCLE_GUARD },
   permissionGate: {
     patterns: DEFAULT_PATTERN_STRINGS.map((pattern) => new RegExp(pattern, "i")),
     blockWithoutUI: true,
@@ -86,8 +91,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function parseShortcut(value: unknown): KeyId | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  const parts = normalized.split("+");
+  const base = parts.pop();
+  if (!base || !parts.every((part) => /^(ctrl|alt|shift|super)$/.test(part)) || new Set(parts).size !== parts.length) return undefined;
+  if (!/^[a-z0-9]$/.test(base) && !Object.values(Key).some((key) => typeof key === "string" && key.toLowerCase() === base)) return undefined;
+  return normalized as KeyId;
+}
+
 function cloneDefaults(): GuardianConfig {
   return {
+    shortcuts: { ...DEFAULT_CONFIG.shortcuts },
     permissionGate: {
       patterns: DEFAULT_PATTERN_STRINGS.map((pattern) => new RegExp(pattern, "i")),
       blockWithoutUI: true,
@@ -106,6 +122,16 @@ export function parseGuardianConfig(value: unknown): { config: GuardianConfig; w
   if (value === undefined) return { config, warnings };
   if (!isRecord(value)) {
     return { config, warnings: ["Invalid opl-guardian config: expected a JSON object; using defaults."] };
+  }
+
+  if (value.shortcuts !== undefined) {
+    if (!isRecord(value.shortcuts)) {
+      warnings.push("Invalid shortcuts section; using defaults.");
+    } else if (value.shortcuts.cycleGuard !== undefined) {
+      const key = parseShortcut(value.shortcuts.cycleGuard);
+      if (key) config.shortcuts.cycleGuard = key;
+      else warnings.push(`shortcuts.cycleGuard must be a Pi key combination; using ${DEFAULT_CYCLE_GUARD}.`);
+    }
   }
 
   if (value.permissionGate !== undefined) {

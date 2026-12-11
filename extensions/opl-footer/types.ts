@@ -53,6 +53,7 @@ export type StatusLineSegmentId =
   | "plan_mode"
   | "chat_mode"
   | "mode_switcher"
+  | "guard_status"
   | "session_stats"
   | "compactions"
   | "perf_stats"
