@@ -1,12 +1,25 @@
 # opl-guardian
 
-A configurable session and tool safety extension. `opl-guardian` filters malformed assistant tool calls, prompts before dangerous Bash commands, blocks operations on protected paths, and confirms destructive session transitions. It replaces the standalone `permission-gate`, `protected-paths`, and `confirm-destructive` extensions while retaining malformed-call diagnostics. It adds no tools, commands, prompts, or model-facing schema overhead. All Guardian notification, selection-prompt, and confirmation message text is rendered in fixed red, regardless of Pi's theme; choice labels retain Pi's normal styling.
+A configurable session and tool safety extension. `opl-guardian` filters malformed assistant tool calls, prompts before dangerous Bash commands, blocks operations on protected paths, and confirms destructive session transitions. It replaces the standalone `permission-gate`, `protected-paths`, and `confirm-destructive` extensions while retaining malformed-call diagnostics. Its `/guard` command is for the operator and adds no model tools or prompt overhead. All Guardian notification, selection-prompt, and confirmation message text is rendered in fixed red, regardless of Pi's theme; choice labels retain Pi's normal styling.
+
+## Bash approval controls
+
+Run `/guard` to select a state, or press `Ctrl+Alt+G` to cycle **On → Auto-approve → Off → On**. Changes are available only while idle and reset to **On** on session start, switch, or reload. The choice is not saved. `opl-footer` can show the current state beside `Mode:`.
+
+- **On**: ask before allowing any command matched by `permissionGate.patterns`.
+- **Auto-approve**: allow matching commands without asking and show a brief notice that does not quote the command or arguments. This is a UI notice, not an audit log.
+- **Off (Bash prompts only)**: skip the Bash approval matcher and its notices. Neither relaxed state is limited to release-validation commands.
+
+>
+> These controls do not bypass Guardian’s protected-path denials, malformed-call checks or incident handling, destructive-session confirmations, or rules enforced by Pi and other extensions. Without a UI, no relaxed state can be selected and the existing headless settings apply.
+>
 
 ## Configuration
 
 Copy `configs/opl-guardian.json.sample` to `~/.pi/agent/configs/opl-guardian.json` and customize it. For a package install, find the sample under the installed package's `configs/` directory. All settings are optional; absent settings use the defaults from the sample.
 
-- `permissionGate.patterns` is a list of case-insensitive JavaScript regex strings. A match prompts for confirmation in the terminal or over RPC; Yes allows the command, while No or cancel blocks it. The prompt defaults to No (fail closed), so an accidental or unattended confirmation denies rather than approves. An empty list disables pattern matching. `permissionGate.blockWithoutUI` defaults to `true` and blocks a match when confirmation UI is unavailable. Configured patterns replace the defaults; update existing config files manually to adopt changes to default patterns.
+- `shortcuts.cycleGuard` defaults to `ctrl+alt+g`. Set another Pi key combination if your terminal or an extension uses that chord. `/guard` still works independently of the shortcut.
+- `permissionGate.patterns` is a list of case-insensitive JavaScript regex strings. In **On**, a match prompts for confirmation in the terminal or over RPC; Yes allows the command, while No or cancel blocks it. The prompt defaults to No (fail closed), so an accidental or unattended confirmation denies rather than approves. An empty list disables pattern matching. `permissionGate.blockWithoutUI` defaults to `true` and blocks a match when confirmation UI is unavailable. Configured patterns replace the defaults; update existing config files manually to adopt changes to default patterns.
 - `protectedPaths.paths` contains `{ "path", "deny" }` entries. Valid denied operations are `read`, `write`, `edit`, and `bash`. Bare names match exact path segments for file tools; Bash matches path-shaped words in the command, resolved against the session directory and through symlinks. Absolute and `~/` entries match resolved paths and descendants for file tools, and are matched in Bash by the same resolution plus the final path segment. An empty list disables path rules. Entries name exact paths: `.env` does not cover `.env.local` or `.env.production`, and no glob syntax is supported — list each path you want denied.
 - `confirmDestructive` controls confirmations for starting a new session (`clearSession`), resuming another session when unanswered user work exists (`switchWithUnsavedWork`), and forking (`forkSession`). All default to `true`. `confirmDestructive.blockWithoutUI` also defaults to `true`; set it to `false` to allow these actions without an interactive confirmation.
 - `dropMalformedToolCalls` defaults to `true`. Set it to `false` to disable only malformed-call filtering and its incident log.
@@ -21,7 +34,7 @@ If migrating from the standalone extensions, manually move their settings into t
 
 ### Dangerous Bash commands
 
-The default patterns cover recursive `rm` flags (including `-rf`, `-fr`, and separate `-f -r`), `sudo`, `chmod`/`chown` to mode `777`, `printenv`, and `env` **as a command** — `env`, `env | grep PATH`, `; env`, `$(env)` prompt, while `grep -n 'env' README.md` or `cat config/env.ts` do not. Matching commands require confirmation. Without a confirmation UI they are blocked by default. The dialog preview is capped at 256 characters and the cap never splits a surrogate pair. Nested calls (Pi >=1.5 `parentToolCallId`) are gated like top-level ones.
+The default patterns cover recursive `rm` flags (including `-rf`, `-fr`, and separate `-f -r`), `sudo`, `chmod`/`chown` to mode `777`, `printenv`, and `env` **as a command** — `env`, `env | grep PATH`, `; env`, `$(env)` prompt, while `grep -n 'env' README.md` or `cat config/env.ts` do not. With **On**, matching commands require confirmation. Without a confirmation UI they are blocked by default. The dialog preview is capped at 256 characters and the cap never splits a surrogate pair. Nested calls (Pi >=1.5 `parentToolCallId`) are gated like top-level ones.
 
 ### Protected paths
 

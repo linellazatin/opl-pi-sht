@@ -62,6 +62,30 @@ test("Pi host loader loads every package extension without errors", async () => 
   });
 });
 
+test("Guardian's registered default chord does not collide with Pi or OPL defaults", async () => {
+  const { KEYBINDINGS } = await import(pathToFileURL(join(dirname(host.entry), "core/keybindings.js")).href);
+  const tuiEntry = hostFile(host, "@earendil-works/pi-tui");
+  const { TUI_KEYBINDINGS } = await import(pathToFileURL(join(dirname(tuiEntry), "keybindings.js")).href);
+  const { matchesKey } = await import(pathToFileURL(tuiEntry).href);
+  await withAgentDir(async (agentDir) => {
+    const result = await host.module.discoverAndLoadExtensions(["extensions"], process.cwd(), agentDir);
+    assert.deepEqual(result.errors, []);
+    const guardian = result.extensions.find((ext) => ext.commands.has("guard"));
+    assert.ok(guardian);
+    const [chord] = guardian.shortcuts.keys();
+    const input = "\x1b\x07"; // Alt prefix followed by Ctrl+G
+    assert.equal(chord, "ctrl+alt+g");
+    assert.equal(matchesKey(input, chord), true);
+    for (const [action, { defaultKeys }] of Object.entries({ ...TUI_KEYBINDINGS, ...KEYBINDINGS })) {
+      assert.ok(![defaultKeys].flat().some((key) => key && matchesKey(input, key)), `${chord} collides with ${action}`);
+    }
+    for (const extension of result.extensions) {
+      if (extension === guardian) continue;
+      for (const key of extension.shortcuts.keys()) assert.ok(!matchesKey(input, key), `${chord} collides with ${key}`);
+    }
+  });
+});
+
 test("Pi host resource reload replaces configurator tab factories", async () => {
   const key = "__oplConfiguratorTabs";
   const previous = globalThis[key];

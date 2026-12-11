@@ -8,7 +8,7 @@ import type { IconSet } from "./icons.js";
 // Default segment configuration — two rows
 const DEFAULT_ROW1_LEFT: StatusLineSegmentId[] = ["pi", "separator", "model", "separator", "path", "git"];
 const DEFAULT_ROW1_RIGHT: StatusLineSegmentId[] = ["context_pct"];
-const DEFAULT_ROW2_LEFT: StatusLineSegmentId[] = ["thinking", "separator", "caveman", "separator", "mode_switcher"];
+const DEFAULT_ROW2_LEFT: StatusLineSegmentId[] = ["thinking", "separator", "caveman", "separator", "mode_switcher", "guard_status"];
 const DEFAULT_ROW2_RIGHT: StatusLineSegmentId[] = ["token_total", "separator", "cost"];
 const DEFAULT_ROW3_LEFT: StatusLineSegmentId[] = ["session_stats"];
 const DEFAULT_ROW3_RIGHT: StatusLineSegmentId[] = ["perf_stats"];
@@ -26,7 +26,7 @@ export const FOOTER_LAYOUT_KEYS: FooterLayoutKey[] = [
 
 export const CONFIGURABLE_SEGMENTS: StatusLineSegmentId[] = [
   "pi", "model", "path", "git", "thinking", "caveman", "plan_mode",
-  "chat_mode", "mode_switcher", "token_in", "token_out", "token_total",
+  "chat_mode", "mode_switcher", "guard_status", "token_in", "token_out", "token_total",
   "cache_read", "cache_write", "cost", "context_pct", "context_total",
   "session_stats", "compactions", "perf_stats", "status", "codex_usage", "openrouter_usage",
 ];

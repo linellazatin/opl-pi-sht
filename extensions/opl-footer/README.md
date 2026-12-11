@@ -61,14 +61,14 @@ Probes are also hardened against the repository itself. A worktree can declare p
 {
   "row1LeftSegments": ["pi", "separator", "model", "separator", "path", "git"],
   "row1RightSegments": ["context_pct"],
-  "row2LeftSegments": ["thinking", "separator", "caveman", "separator", "mode_switcher"],
+  "row2LeftSegments": ["thinking", "separator", "caveman", "separator", "mode_switcher", "guard_status"],
   "row2RightSegments": ["token_total", "separator", "cost"],
   "row3LeftSegments": ["session_stats"],
   "row3RightSegments": ["perf_stats"]
 }
 ```
 
-That is the shipped default layout (`DEFAULT_CONFIG` in `config.ts`); `codex_usage` and `openrouter_usage` start disabled and are added by editing the arrays or using `/configurator`.
+That is the default layout in `config.ts`. `guard_status` appears next to `Mode:` when Guardian is loaded. For an existing custom layout, add `guard_status` to `row2LeftSegments` or enable it in `/configurator` → Footer. `codex_usage` and `openrouter_usage` start disabled and can be added the same way.
 
 See the tracked [`configs/opl-footer.json.sample`](../../configs/opl-footer.json.sample) for a complete example. Segment IDs, color fields, context-bar options, thinking-level colors, and icon overrides are documented below. Colors accept Pi theme tokens, six-digit hex, or the three-digit `#abc` shorthand (expanded to `#aabbcc`); the context bar gradient resolves both forms to RGB. An unknown token or malformed hex renders that text uncolored instead of failing the footer render, so a typo in `colors` or in `opl-modes`' `appearance.modeColor` costs you a color, not the footer.
 
@@ -79,11 +79,11 @@ See the tracked [`configs/opl-footer.json.sample`](../../configs/opl-footer.json
 ## Cross-extension seams
 
 While a footer is mounted, `opl-footer` publishes `__footerRequestRender` so another
-extension (`opl-modes`) can ask for a re-render outside a turn, and it reads `__agentMode`,
+extension (`opl-modes` or `opl-guardian`) can ask for a re-render outside a turn, and it reads `__agentMode`,
 `__planMode`, `__chatMode` and `__caveman` for the `mode_switcher`, `plan_mode`, `chat_mode`
 and `caveman` segments. Both sides are optional at install time, so the reads are validated rather than trusted:
 only a `{ mode: <non-empty string> }` is honoured, a malformed or missing value renders
-`Mode: Normal`, and a `modeColor` that is not a string is ignored.
+`Mode: Normal`, and a `modeColor` that is not a string is ignored. `guard_status` reads `__oplGuardian` separately and hides when its value is missing or unrecognized.
 `session_shutdown` deletes the published trigger, because it closes over this session's TUI
 and a stale one would hand a dead component to the next session.
 
@@ -105,6 +105,7 @@ fresh on every `/configurator` invocation.
 | `cost` | `$<amount>` (4 decimals, e.g. `$0.0123`) | `$` dim, amount in `cost` colour (`muted` by default). Four decimals keep cheap local or short sessions distinguishable instead of pinning at `$0.00`. Shows dim `(no pricing)` when the session total is zero on a non-local model (provider has no pricing configured), and `(local model)` for local models |
 | `thinking` | `Thinking: <LEVEL>` | Dim label, CAPS level with per-level colour; always visible |
 | `mode_switcher` | Unified active mode label | Reads state published by `opl-modes`; `appearance.modeColor` controls the mode value, with hardcoded `muted` fallback |
+| `guard_status` | `Guard: On`, `Guard: Auto-approve`, or `Guard: Off` | [Guardian’s Bash approval state](../opl-guardian/README.md#bash-approval-controls), not its protected-path or session policy; hidden without Guardian |
 | `caveman` | `Caveman mode: <MODE>` | Hidden when caveman extension not loaded |
 | `plan_mode` | `Plan mode: <MODE>` | Hidden when plan-mode extension not loaded |
 | `chat_mode` | `Chat mode: <MODE>` | Hidden when chat-mode extension not loaded |
