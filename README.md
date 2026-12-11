@@ -15,6 +15,11 @@
 A portable collection of various Pi coding agent extensions. Repository directories and config files use `opl-`; established Pi-facing commands and tool names stay compatible.
 
 >
+> ### v0.4.2 Guardian Bash approval controls and Pi 1.9.1 validation
+>
+> - Use `/guard` or `Ctrl+Alt+G` to switch Bash approval between `On`, `Auto-approve`, and `Off`. The footer shows the setting, and Guardian’s other protections stay active.
+> - Revalidated all 13 extensions on Pi `1.9.1`. The lockfile pins `1.9.1`, rolling CI tracks `~1.9.0`, and the exact `1.0.0` floor now pins its internal Pi packages too.
+>
 > ### v0.4.1 Pi 1.8.0 validation and out-of-band usage recording
 >
 > - Re-validated all 13 extensions on Pi `1.8.0`; its new surfaces (`appendUsage`, `decodePrintableKey`, `SHELL_COMMAND_ENV_VAR`, `getCustomSessionDir()`) and breaking changes are none referenced by the extensions. The floor remains Pi `1.0.0`.

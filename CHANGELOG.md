@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2] - Guardian Bash approval controls and Pi 1.9.1 validation
+
+- **`opl-guardian`**: added `/guard` to select On, Auto-approve, or Off, and `Ctrl+Alt+G` to cycle through them. The setting applies only to Bash approval, resets to On on reload or session switch, and leaves other protections active.
+- **`opl-footer`**: added the `guard_status` segment to display Guardian’s Bash approval state beside `Mode:`. Existing custom layouts can add it from `/configurator`.
+- **CI**: locked the reproducible baseline to Pi `1.9.1` and moved the rolling lane to `~1.9.0`, with a minimum of `1.9.1` and matching host package versions.
+- **Compatibility**: kept the exact Pi `1.0.0` floor and pinned its internal packages to prevent npm from mixing in newer versions. Verified that all 13 extensions loaded on Pi `1.9.1` without compatibility fixes.
+
 ## [0.4.1] - Pi 1.8.0 validation and out-of-band usage recording
 
 - **`opl-relay` / `opl-init`**: record out-of-band delegation usage on hosts that expose `pi.appendUsage()` (Pi `1.8.0`+). The `vision` relay and the `/init` refinement run through `ctx.modelRegistry.streamSimple`, which Pi never sees, so their tokens and cost previously vanished from the footer. Both now append a `type: "usage"` branch entry (`kind: "relay"` / `kind: "init-refine"`) that `opl-footer` already bills. The append is gated on the method's presence, so the `1.0.0` floor and older hosts no-op.
