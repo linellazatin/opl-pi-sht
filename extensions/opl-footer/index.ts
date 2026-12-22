@@ -255,6 +255,7 @@ export default function footer(pi: ExtensionAPI) {
   // Every field below is a pass over the whole branch. The footer re-renders on each
   // keypress, so unchanged branch identities reuse the derived inputs instead.
   let branchFacts: BranchFacts | null = null;
+  let billing: { provider: string; id: string; pool: "plan" | "payg" } | null = null;
   let tuiRef: TUI | null = null;
   let codexUsage: CodexUsageSnapshot | null = null;
   let codexUsageLastAttempt = 0;
@@ -432,6 +433,7 @@ export default function footer(pi: ExtensionAPI) {
     sessionStartTime = Date.now();
     currentCtx = ctx;
     branchFacts = null;
+    billing = null;
     cancelCodexUsageRefresh();
     codexUsage = null;
     codexUsageLastAttempt = 0;
@@ -488,7 +490,19 @@ export default function footer(pi: ExtensionAPI) {
     }
   });
 
+  pi.on("after_provider_response", async (event, ctx) => {
+    if (event.status < 200 || event.status >= 300) return;
+    const model = ctx.model;
+    const pool = (model?.api as string | undefined) === "pi-messages" ? event.headers["x-radius-credit-pool"] : undefined;
+    billing = model && (pool === "plan" || pool === "payg")
+      ? { provider: model.provider, id: model.id, pool }
+      : null;
+    tuiRef?.requestRender();
+  });
+
   pi.on("model_select", async (_event: unknown, ctx: ExtensionContext) => {
+    currentCtx = ctx;
+    tuiRef?.requestRender();
     void refreshCodexUsage(ctx, true);
     void refreshOpenRouterUsage(ctx, true);
   });
@@ -643,6 +657,8 @@ export default function footer(pi: ExtensionAPI) {
       contextEstimated,
       contextWindow,
       usingSubscription,
+      billingLabel: billing && ctx.model?.provider === billing.provider && ctx.model.id === billing.id
+        && (ctx.model.api as string) === "pi-messages" ? (billing.pool === "plan" ? "(sub)" : "(payg)") : undefined,
       sessionStartTime,
       // The session directory, not the directory the harness was launched from: a session opened
       // elsewhere must show that project's path.

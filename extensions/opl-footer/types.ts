@@ -128,6 +128,7 @@ export interface SegmentContext {
   contextEstimated: boolean;
   contextWindow: number;
   usingSubscription: boolean;
+  billingLabel?: "(sub)" | "(payg)";
   sessionStartTime: number;
   /** Session directory (`ExtensionContext.cwd`): the base the Path segment renders. */
   cwd: string;
