@@ -1,10 +1,72 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { VERSION, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { accessSync, constants, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Op, PathEntry } from "./config.js";
+
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+
+function modernPaths(version: string): boolean {
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  return major > 1 || (major === 1 && minor >= 11);
+}
+
+function pathForms(path: string): string[] {
+  const nfd = path.normalize("NFD");
+  return [path, path.replace(/ (AM|PM)\./gi, "\u202F$1."), nfd, path.replace(/'/g, "’"), nfd.replace(/'/g, "’")];
+}
+
+function modernSpellings(path: string): string[] {
+  if (!path.startsWith("file://")) return [...pathForms(path), ...pathForms(path.replace(UNICODE_SPACES, " "))];
+  const url = new URL(path);
+  const names = url.pathname.split("/").map((name) => {
+    const decoded = decodeURIComponent(name);
+    return [...pathForms(decoded), ...pathForms(decoded.replace(UNICODE_SPACES, " "))];
+  });
+  const variants = [path];
+  for (let i = 1; i < 10; i++) {
+    if (names.every((name) => name[i] === name[0])) continue;
+    const changed = new URL(url);
+    changed.pathname = names.map((name) => encodeURIComponent(name[i]!).replace(/%3A/gi, ":")).join("/");
+    variants.push(changed.href);
+  }
+  return variants;
+}
+
+function placeToolPath(path: string, cwd: string, modern: boolean): string {
+  let value = modern ? path : path.replace(UNICODE_SPACES, " ").replace(/^@/, "");
+  if (process.platform === "win32" && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) {
+    const match = value.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
+    if (match) value = `${match[1]!.toUpperCase()}:\\${(match[2] ?? "").replaceAll("/", "\\")}`;
+  }
+  if (value === "~") value = homedir();
+  else if (value.startsWith("~/") || (process.platform === "win32" && value.startsWith("~\\"))) value = resolve(homedir(), value.slice(2));
+  if (value.startsWith("file://")) value = fileURLToPath(value);
+  return resolve(cwd, value);
+}
+
+function fileToolTarget(path: string, cwd: string, operation: "read" | "write" | "edit", version: string): string {
+  const modern = modernPaths(version);
+  const written = placeToolPath(path, cwd, modern);
+  if (operation === "write" || (!modern && operation === "edit")) return written;
+  const candidates = modern
+    ? modernSpellings(path).map((spelling) => placeToolPath(spelling, cwd, true))
+    : pathForms(written);
+  for (const candidate of candidates) {
+    try {
+      if (modern) lstatSync(candidate);
+      else accessSync(candidate, constants.F_OK);
+      return candidate;
+    } catch (error) {
+      // Pi 1.11 stops probing on errors other than absence. Earlier hosts treat all
+      // access failures as absent; unresolved paths are still denied below.
+      if (modern && (error as NodeJS.ErrnoException).code !== "ENOENT") return candidate;
+    }
+  }
+  return written;
+}
 
 function resolveConfiguredPath(path: string, cwd: string): string {
   if (path.startsWith("~/")) return resolve(homedir(), path.slice(2));
@@ -112,6 +174,7 @@ export function getProtectedPathBlock(
   toolPath: string,
   paths: PathEntry[],
   cwd: string,
+  hostVersion = VERSION,
 ): { path: string; operation: Op; unresolved?: boolean } | undefined {
   if (toolName !== "read" && toolName !== "write" && toolName !== "edit" && toolName !== "bash") {
     return undefined;
@@ -122,16 +185,10 @@ export function getProtectedPathBlock(
   if (guardedPaths.length === 0) return undefined;
   let normalizedTool = toolPath;
   if (operation !== "bash") {
-    normalizedTool = toolPath.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
-  }
-  if (operation !== "bash") {
-    if (normalizedTool.startsWith("@")) normalizedTool = normalizedTool.slice(1);
-    if (normalizedTool.startsWith("file://")) {
-      try {
-        normalizedTool = fileURLToPath(normalizedTool);
-      } catch {
-        return { path: toolPath, operation, unresolved: true };
-      }
+    try {
+      normalizedTool = fileToolTarget(toolPath, cwd, operation, hostVersion);
+    } catch {
+      return { path: toolPath, operation, unresolved: true };
     }
   }
   const canonicalTool = operation === "bash" ? undefined : physicalPath(resolveConfiguredPath(normalizedTool, cwd));

@@ -369,18 +369,61 @@ test("file tools block dangling symlinks targeting a protected new file", async 
   }
 });
 
-test("file-tool path aliases use the same normalization as Pi's built-in tools", async () => {
+test("legacy file-tool path aliases use Pi's legacy normalization", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "opl-guardian-path-"));
   try {
     const protectedFile = join(cwd, "private", "file.txt");
     await mkdir(join(cwd, "private"));
     const entries = [{ path: join(cwd, "private"), deny: ["read"] }];
-    assert.deepEqual(getProtectedPathBlock("read", `@${protectedFile}`, entries, cwd), {
+    assert.deepEqual(getProtectedPathBlock("read", `@${protectedFile}`, entries, cwd, "1.0.0"), {
       path: join(cwd, "private"), operation: "read",
     });
     assert.deepEqual(getProtectedPathBlock("read", pathToFileURL(protectedFile).href, entries, cwd), {
       path: join(cwd, "private"), operation: "read",
     });
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test("Pi 1.11 file checks follow the actual literal or existing fallback target", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "opl-guardian-111-"));
+  try {
+    const protectedFile = join(cwd, "secret’s.txt");
+    await writeFile(protectedFile, "secret");
+    const entries = [{ path: protectedFile, deny: ["read", "edit", "write"] }];
+    for (const op of ["read", "edit"]) {
+      assert.deepEqual(getProtectedPathBlock(op, "secret's.txt", entries, cwd, "1.11.0"), { path: protectedFile, operation: op });
+    }
+    assert.equal(getProtectedPathBlock("write", "secret's.txt", entries, cwd, "1.11.0"), undefined);
+    await writeFile(join(cwd, "secret's.txt"), "public");
+    assert.equal(getProtectedPathBlock("read", "secret's.txt", entries, cwd, "1.11.0"), undefined);
+    await writeFile(join(cwd, "@secret’s.txt"), "public");
+    assert.equal(getProtectedPathBlock("read", "@secret’s.txt", entries, cwd, "1.11.0"), undefined);
+    assert.deepEqual(getProtectedPathBlock("read", pathToFileURL(join(cwd, "secret's.txt")).href.replace("secret's", "secret%27s"), entries, cwd, "1.11.0"), undefined);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test("file resolution preserves host-specific spaces, URLs, symlinks and fallback order", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "opl-guardian-host-paths-"));
+  try {
+    const privatePath = join(cwd, "private");
+    await mkdir(privatePath);
+    await writeFile(join(privatePath, "a b.txt"), "protected");
+    await writeFile(join(cwd, "a\u00a0b.txt"), "public");
+    await symlink(join(privatePath, "a b.txt"), join(cwd, "a b.txt"));
+    const entries = [{ path: privatePath, deny: ["read", "edit", "write"] }];
+    assert.equal(getProtectedPathBlock("read", "a\u00a0b.txt", entries, cwd, "1.11.0"), undefined);
+    assert.deepEqual(getProtectedPathBlock("read", "a\u00a0b.txt", entries, cwd, "1.0.0"), { path: privatePath, operation: "read" });
+    assert.deepEqual(getProtectedPathBlock("read", pathToFileURL(join(cwd, "a b.txt")).href, entries, cwd, "1.11.0"), { path: privatePath, operation: "read" });
+    assert.deepEqual(getProtectedPathBlock("write", "a b.txt", entries, cwd, "1.11.0"), { path: privatePath, operation: "write" });
+    const curly = join(privatePath, "quote’s.txt");
+    await writeFile(curly, "protected");
+    const url = pathToFileURL(join(privatePath, "quote's.txt")).href;
+    assert.deepEqual(getProtectedPathBlock("read", url, entries, cwd, "1.11.0"), { path: privatePath, operation: "read" });
+    assert.deepEqual(getProtectedPathBlock("read", "file://invalid-host/a", entries, cwd, "1.11.0"), { path: "file://invalid-host/a", operation: "read", unresolved: true });
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
