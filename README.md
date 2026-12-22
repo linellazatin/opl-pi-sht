@@ -15,6 +15,11 @@
 A portable collection of various Pi coding agent extensions. Repository directories and config files use `opl-`; established Pi-facing commands and tool names stay compatible.
 
 >
+> ### v0.4.3 Pi 1.11.0 compatibility + enhancements
+>
+> - `opl-guardian` follows the host's file-path resolution, including Pi 1.11.0 literal names and existing-file fallbacks. Path checks remain preflight checks, not filesystem isolation.
+> - The `opl-footer` displays Radius billing labels from successful response headers, with [request-attribution limitations](extensions/opl-footer/README.md#radius-billing-labels). CI tests the Pi `1.0.0` floor and each minor through `1.11.x`.
+>
 > ### v0.4.2 `opl-guardian` Bash approval controls and Pi 1.9.1 validation
 >
 > - Use `/guard` or `Ctrl+Alt+G` to switch Bash approval between `On`, `Auto-approve`, and `Off`. The footer shows the setting, and Guardian’s other protections stay active.
@@ -88,7 +93,7 @@ npx playwright install chromium
 {
   "packages": [
     {
-      "source": "npm:@openlines/opl-pi-sht@0.3.7",
+      "source": "npm:@openlines/opl-pi-sht@0.4.3",
       "extensions": ["extensions/opl-init/index.ts", "extensions/opl-todo/index.ts"]
     }
   ]
@@ -284,7 +289,7 @@ Host tests use Pi’s coercing validator on every registered tool and check Bash
 - Pi `>=1.4`: real Responses converter declarations through the loaded ctxtrim handler.
 - Pi `>=1.5.1`: overlay-registry cleanup that `opl-todo` relies on.
 
-Callable `validate.yml` owns `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. The committed lockfile fixes the reproducible baseline at Pi `1.9.1`. The floor lane pins the Pi `1.0.0` dependency cohort, including internal packages, so npm cannot mix in newer Pi internals. The rolling lane resolves `~1.9.0` without rewriting the lockfile, requires at least `1.9.1`, and reports and checks matching versions of `pi-coding-agent`, `pi-tui`, and `pi-ai`. Both matrix lanes verify that the tests used the selected dependency rather than a managed install. Scheduled and manual runs pick up `1.9.x` patches; later minors require an update.
+Callable `validate.yml` owns `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. The lockfile baseline remains Pi `1.9.1`. Separate host lanes test exact `1.0.0` and `1.11.0`, plus the latest stable patch of each minor from `~1.0.0` through `~1.11.0`. Each lane resolves and verifies the complete Pi dependency cohort and the host's TypeBox pin without changing dependency metadata, disables managed-install discovery, and requires tests to use its selected host. The `~1.9.0` lane requires at least `1.9.1`. Scheduled and manual runs pick up new patches; new minors require a matrix update.
 
 On tags, `release.yml` calls validation via `needs: validate`, then checks that `v<version>` matches `package.json`, extracts the changelog, runs `npm publish`, and creates the GitHub release. `validate.yml` has no tag trigger, so validation runs once on the tagged commit. If GitHub release creation fails after publication, verify the npm version and create the GitHub release separately; do not republish.
 

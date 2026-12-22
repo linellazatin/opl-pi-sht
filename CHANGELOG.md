@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.3] - Pi 1.11.0 compatibility + enhancements
+
+- **`opl-guardian`**: check the host's actual literal or fallback file target, including URLs and symlinks. Pi 1.11.0 read and edit fallbacks could previously bypass a protected-path check or cause a false denial. Checks remain preflight, not filesystem confinement.
+- **`opl-footer`**: display Radius `(sub)` or `(payg)` from successful response headers; Pi retains its own billing warning. Pi's extension event lacks the request model, so an in-flight model change or routing can misattribute the label.
+- **CI**: test the exact Pi 1.0.0 floor, every minor's latest patch through 1.11.x, and exact Pi 1.11.0. Pin and verify each host's complete Pi cohort, add real-host path regression checks, and correct the questionnaire host fixture for Pi 1.4's dialog cleanup.
+
 ## [0.4.2] - Guardian Bash approval controls and Pi 1.9.1 validation
 
 - **`opl-guardian`**: added `/guard` to select On, Auto-approve, or Off, and `Ctrl+Alt+G` to cycle through them. The setting applies only to Bash approval, resets to On on reload or session switch, and leaves other protections active.
