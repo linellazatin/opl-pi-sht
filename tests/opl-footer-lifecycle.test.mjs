@@ -122,6 +122,40 @@ async function withUsageClock(run, provider) {
   }
 }
 
+test("Radius billing label follows the latest successful response and selected model", async () => {
+  const agent = mkdtempSync(join(tmpdir(), "opl-footer-radius-"));
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  let h;
+  try {
+    process.env.PI_CODING_AGENT_DIR = agent;
+    writeConfig(agent, true, "cost");
+    h = mount("radius");
+    h.ctx.model.api = "pi-messages";
+    await h.fire("session_start");
+    assert.doesNotMatch(h.render(), /\(sub\)|\(payg\)/);
+    await h.fire("after_provider_response", { status: 200, headers: { "x-radius-credit-pool": "plan" } });
+    assert.match(h.render(), /\(sub\)/);
+    await h.fire("after_provider_response", { status: 429, headers: { "x-radius-credit-pool": "payg" } });
+    assert.match(h.render(), /\(sub\)/);
+    await h.fire("after_provider_response", { status: 200, headers: { "x-radius-credit-pool": "payg" } });
+    assert.match(h.render(), /\(payg\)/);
+    h.ctx.model = { provider: "radius", id: "other", api: "pi-messages" };
+    await h.fire("model_select");
+    assert.doesNotMatch(h.render(), /\(sub\)|\(payg\)/);
+    h.ctx.model = { provider: "radius", id: "gpt-5", api: "pi-messages" };
+    await h.fire("model_select");
+    assert.match(h.render(), /\(payg\)/);
+    await h.fire("after_provider_response", { status: 200, headers: {} });
+    assert.doesNotMatch(h.render(), /\(sub\)|\(payg\)/);
+  } finally {
+    await h?.fire("session_shutdown");
+    if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previous;
+    clearUserConfigCache();
+    rmSync(agent, { recursive: true, force: true });
+  }
+});
+
 function openRouterResponse(usedPercent) {
   return new Response(JSON.stringify({
     data: { limit: 100, limit_remaining: 100 - usedPercent },

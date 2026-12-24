@@ -11,6 +11,7 @@ import { test } from "bun:test";
 // tests/support/pi-host.mjs and is shared with the pi-tui marker test, so both
 // read the same Pi build.
 import { hostFile, loadHost } from "./support/pi-host.mjs";
+import { VERSION as dependencyVersion } from "@earendil-works/pi-coding-agent";
 
 const execFileAsync = promisify(execFile);
 const host = await loadHost();
@@ -59,6 +60,103 @@ test("Pi host loader loads every package extension without errors", async () => 
     assert.deepEqual(result.errors, []);
     assert.equal(result.extensions.length, 13);
     console.log(`[pi-host] loaded ${result.extensions.length} extensions with ${source}`);
+  });
+});
+
+test("Guardian matches the selected host's file-tool targets", async () => {
+  await withAgentDir(async (agentDir) => {
+    const cwd = join(agentDir, "workspace");
+    mkdirSync(cwd);
+    const protectedFile = join(cwd, "secret’s.txt");
+    writeFileSync(protectedFile, "protected fixture");
+    writeFileSync(join(agentDir, "configs/opl-guardian.json"), JSON.stringify({
+      protectedPaths: { paths: [{ path: protectedFile, deny: ["read", "write", "edit"] }] },
+    }));
+    const loaded = await host.module.discoverAndLoadExtensions([join(process.cwd(), "extensions")], cwd, agentDir);
+    assert.deepEqual(loaded.errors, []);
+    const guardian = loaded.extensions.find((ext) => ext.commands.has("guard"));
+    const handler = guardian.handlers.get("tool_call")[0];
+    const ctx = { cwd, hasUI: false };
+    const input = "secret's.txt";
+    const result = await host.module.createReadTool(cwd).execute("read-1", { path: input });
+    assert.match(result.content[0].text, /protected fixture/);
+    const blocked = await handler({ type: "tool_call", toolCallId: "read-1", toolName: "read", input: { path: input } }, ctx);
+    assert.equal(blocked?.block, true);
+    // Bun may resolve an extension's imports to the checkout dependency even when the
+    // loader is from a managed install. Exact-cohort lanes exercise the modern branch.
+    if ((major > 1 || (major === 1 && minor >= 11)) && dependencyVersion === host.version) {
+      const editEvent = { type: "tool_call", toolCallId: "edit-1", toolName: "edit", input: { path: input, edits: [{ oldText: "protected fixture", newText: "changed fixture" }] } };
+      assert.equal((await handler(editEvent, ctx))?.block, true);
+      await host.module.createEditTool(cwd).execute("edit-1", editEvent.input);
+      assert.equal(readFileSync(protectedFile, "utf8"), "changed fixture");
+      writeFileSync(protectedFile, "protected fixture");
+      writeFileSync(join(cwd, input), "public fixture");
+      const publicResult = await host.module.createReadTool(cwd).execute("read-2", { path: input });
+      assert.match(publicResult.content[0].text, /public fixture/);
+      assert.equal(await handler({ type: "tool_call", toolCallId: "read-2", toolName: "read", input: { path: input } }, ctx), undefined);
+      writeFileSync(join(cwd, "@secret’s.txt"), "at fixture");
+      const atResult = await host.module.createReadTool(cwd).execute("read-at", { path: "@secret’s.txt" });
+      assert.match(atResult.content[0].text, /at fixture/);
+      assert.equal(await handler({ type: "tool_call", toolCallId: "read-at", toolName: "read", input: { path: "@secret’s.txt" } }, ctx), undefined);
+      const write = await handler({ type: "tool_call", toolCallId: "write-1", toolName: "write", input: { path: "new's.txt", content: "x" } }, ctx);
+      assert.equal(write, undefined);
+    }
+  });
+});
+
+(major > 1 || (major === 1 && minor >= 11) ? test : test.skip)("Node host resolves Guardian against its own Pi version", async () => {
+  await withAgentDir(async (agentDir) => {
+    const cwd = join(agentDir, "node-workspace");
+    mkdirSync(cwd);
+    const protectedFile = join(cwd, "secret’s.txt");
+    writeFileSync(protectedFile, "fixture");
+    writeFileSync(join(agentDir, "configs/opl-guardian.json"), JSON.stringify({
+      protectedPaths: { paths: [{ path: protectedFile, deny: ["edit"] }] },
+    }));
+    const script = `
+      import { pathToFileURL } from "node:url";
+      const [entry, cwd, agentDir, extensions] = process.argv.slice(1);
+      const host = await import(pathToFileURL(entry).href);
+      const loaded = await host.discoverAndLoadExtensions([extensions], cwd, agentDir);
+      if (loaded.errors.length) throw new Error(JSON.stringify(loaded.errors));
+      const guardian = loaded.extensions.find((ext) => ext.commands.has("guard"));
+      const handler = guardian.handlers.get("tool_call")[0];
+      const result = await handler({ type: "tool_call", toolCallId: "edit", toolName: "edit", input: { path: "secret's.txt", edits: [{ oldText: "fixture", newText: "changed" }] } }, { cwd, hasUI: false });
+      if (!result?.block) throw new Error("protected fallback edit was allowed");
+    `;
+    await execFileAsync("node", ["--input-type=module", "-e", script, host.entry, cwd, agentDir, join(process.cwd(), "extensions")], {
+      cwd, env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" }, timeout: 30_000,
+    });
+  });
+});
+
+(major > 1 || (major === 1 && minor >= 11) ? test : test.skip)("Pi Radius warning and loaded footer use successful response billing", async () => {
+  await withAgentDir(async (agentDir) => {
+    const loaded = await host.module.discoverAndLoadExtensions([join(process.cwd(), "extensions")], process.cwd(), agentDir);
+    assert.deepEqual(loaded.errors, []);
+    const footer = loaded.extensions.find((ext) => ext.path.includes("opl-footer"));
+    const { handleBillingResponse } = await import(pathToFileURL(join(dirname(host.entry), "core/billing.js")).href);
+    const model = { provider: "radius", id: "fixture", api: "pi-messages" };
+    const session = {};
+    let component;
+    const ctx = {
+      cwd: agentDir, hasUI: true, model,
+      modelRegistry: { isUsingOAuth: () => false },
+      sessionManager: { getBranch: () => [{ type: "thinking_level_change", thinkingLevel: "off" }] },
+      ui: { setFooter(factory) { component = factory({ requestRender() {} }, { fg: (_color, value) => value }, { getGitBranch: () => null, onBranchChange: () => () => {} }); } },
+    };
+    await footer.handlers.get("session_start")[0]({}, ctx);
+    const emit = async (pool) => {
+      const response = { status: 200, headers: { "x-radius-credit-pool": pool } };
+      const warning = handleBillingResponse(session, model, response);
+      await footer.handlers.get("after_provider_response")[0]({ type: "after_provider_response", ...response }, ctx);
+      return warning;
+    };
+    assert.equal(await emit("plan"), undefined);
+    assert.match(component.render(200).join("\n"), /\(sub\)/);
+    assert.match(await emit("payg"), /pay-as-you-go/);
+    assert.match(component.render(200).join("\n"), /\(payg\)/);
+    await footer.handlers.get("session_shutdown")[0]({}, ctx);
   });
 });
 
@@ -327,7 +425,7 @@ async function withQuestionnaireDialog(run) {
       receiver.ui = { terminal, requestRender() {}, setFocus(component) { this.focused = component; }, focused: receiver.editor };
       receiver.programStatus = supportsProgramStatus
         ? new reporterModule.ProgramStatusReporter(() => terminal, () => "Fixture")
-        : { setBlocked() { throw new Error("old host must ignore metadata"); } };
+        : { setBlocked(_source, status) { assert.equal(status, undefined, "old host must ignore blocked metadata"); } };
       if (supportsProgramStatus) receiver.programStatus.handleEvent({ type: "agent_start" });
       let capturedOptions;
       const ctx = { mode: "tui", ui: { custom(factory, options) { capturedOptions = options; return receiver.showExtensionCustom(factory, options); } } };

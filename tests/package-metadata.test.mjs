@@ -60,7 +60,6 @@ test("release validates its tag before publishing and creates the GitHub release
 });
 
 // Job keys sit at two spaces and steps at six, so a job block ends at the next two-space key.
-// Both host legs live in one matrix job, so the legs are sliced by the step that pins the floor.
 function jobBlock(workflow, name) {
   const lines = workflow.split("\n");
   const start = lines.indexOf(`  ${name}:`);
@@ -92,46 +91,76 @@ test("release delegates validation to validate.yml instead of re-running the sui
   assert.match(scopes, /permissions:\n      id-token: write\n      contents: write/, "publishing keeps its OIDC and release scopes");
 });
 
-test("rolling compatibility CI selects Pi 1.9 patches and rejects managed-host leakage", () => {
+test("compatibility CI covers the exact floor and every Pi 1.0 through 1.11 minor", () => {
   const workflow = readFileSync(join(ROOT, ".github/workflows/validate.yml"), "utf8");
   const hosts = jobBlock(workflow, "hosts");
-  assert.ok(hosts, "keep the rolling and floor host matrix job");
-  const current = hosts.split("Pin the declared floor")[0];
-  assert.ok(current, "keep the rolling compatibility leg");
-  for (const name of ["pi-coding-agent", "pi-ai", "pi-tui"]) {
-    assert.ok(current.includes(`@earendil-works/${name}@~1.9.0`), `${name} must track 1.9.x`);
+  assert.ok(hosts);
+  const matrix = hosts.match(/^\s+host: \[(.+)\]$/m);
+  assert.ok(matrix, "the host matrix must list independent version selectors");
+  const selectors = [...matrix[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  assert.deepEqual(selectors, ["1.0.0", ...Array.from({ length: 12 }, (_, minor) => `~1.${minor}.0`), "1.11.0"]);
+  assert.match(hosts, /fail-fast: false/);
+  assert.match(hosts, /PI_MANAGED_INSTALL_ROOT:/);
+  assert.match(hosts, /node scripts\/check-pi-compatibility\.mjs "\$PI_HOST_RANGE"/);
+  assert.match(hosts, /npm run typecheck/);
+  assert.match(hosts, /npm test/);
+  assert.match(hosts, /git diff --exit-code -- package\.json package-lock\.json/);
+  assert.match(workflow, /^  schedule:\n    - cron: /m);
+  assert.match(workflow, /^  workflow_dispatch:$/m);
+  assert.doesNotMatch(hosts, /OPL_PI_HOST_SOURCE:/, "do not shadow the selected host from GITHUB_ENV");
+});
+
+test("Pi cohort installer resolves a stable patch and rejects nested version drift", () => {
+  const dir = mkdtempSync(join(tmpdir(), "opl-pi-cohort-"));
+  try {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "npm"), `#!/usr/bin/env node
+const fs = require("node:fs"), path = require("node:path");
+const args = process.argv.slice(2);
+if (args[0] === "view") {
+  if (args[2] === "version") console.log(JSON.stringify(process.env.OLD_19 ? ["1.9.0"] : ["1.3.9", "1.3.2", "1.3.12", "1.3.99-beta.1"]));
+  else if (args[1].includes("pi-coding-agent@")) console.log(JSON.stringify({ "@earendil-works/pi-ai": "^1.3.0", typebox: "1.3.27" }));
+  else if (args[1].includes("pi-ai@")) console.log(JSON.stringify({ "@earendil-works/pi-agent-core": "^1.3.0" }));
+  else process.stdout.write("");
+} else if (args[0] === "install") {
+  fs.writeFileSync("install-args.json", JSON.stringify(args));
+  for (const spec of args.filter(x => !x.startsWith("-" ) && x !== "install")) {
+    const split = spec.lastIndexOf("@");
+    const file = path.join("node_modules", spec.slice(0, split), "package.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ version: spec.slice(split + 1) }));
   }
-  assert.match(current, /--package-lock=false/, "rolling selection must not be pinned by the lockfile");
-  assert.match(current, /PI_MANAGED_INSTALL_ROOT:/);
-  assert.match(current, /OPL_PI_HOST_SOURCE=devDependency pi/);
-  // Host drift has to be caught without waiting for a push, and the run has to name the host
-  // it proved: a green rolling job that silently resolved an older version proves nothing new.
-  assert.match(workflow, /^  schedule:\n    - cron: /m, "the rolling job needs a schedule so a new Pi release is tested before the next commit");
-  assert.match(workflow, /^  workflow_dispatch:$/m, "and it must be runnable on demand");
-  assert.match(current, /GITHUB_STEP_SUMMARY/, "resolved host versions belong in the run summary");
-  const minimumMatch = current.match(/const MINIMUM = \[(\d+), (\d+), (\d+)\];/);
-  assert.ok(minimumMatch, "the rolling job must assert a minimum resolved host version");
-  const rangeMatch = current.match(/@earendil-works\/pi-coding-agent@~(\d+)\.(\d+)\.(\d+)/);
-  assert.ok(rangeMatch, "the rolling range must be visible for the minimum-version cross-check");
-  if (minimumMatch && rangeMatch) {
-    const minimum = minimumMatch.slice(1).map(Number);
-    const range = rangeMatch.slice(1).map(Number);
-    assert.deepEqual(minimum.slice(0, 2), range.slice(0, 2), "the asserted minimum must stay inside the rolling range");
-    assert.ok(minimum[2] >= range[2], "the minimum may not precede the range it is checked against");
-    assert.deepEqual(minimum, [1, 9, 1], "the rolling lane must not regress below the verified patch");
+  if (process.env.BAD_NESTED) {
+    const file = "node_modules/@earendil-works/pi-ai/node_modules/@earendil-works/pi-agent-core/package.json";
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ version: "1.11.0" }));
   }
-  assert.match(workflow, /npm ci/);
-  for (const name of ["pi-coding-agent", "pi-ai", "pi-tui", "pi-agent-core", "pi-codemode", "pi-mcp", "pi-telemetry", "chord"]) {
-    assert.ok(hosts.includes(`@earendil-works/${name}@1.0.0`), `${name} must stay on the exact floor cohort`);
+} else process.exit(2);
+`, { mode: 0o755 });
+    const envFile = join(dir, "github-env");
+    const summary = join(dir, "summary");
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_ENV: envFile, GITHUB_STEP_SUMMARY: summary };
+    const script = join(ROOT, "scripts/check-pi-compatibility.mjs");
+    const run = (selector, extraEnv = {}) => spawnSync(process.execPath, [script, selector], { cwd: dir, env: { ...env, ...extraEnv }, encoding: "utf8" });
+    const good = run("~1.3.0");
+    assert.equal(good.status, 0, good.stderr);
+    assert.match(readFileSync(envFile, "utf8"), /OPL_PI_HOST_SOURCE=devDependency pi 1\.3\.12/);
+    assert.match(readFileSync(summary, "utf8"), /@earendil-works\/pi-agent-core: 1\.3\.12/);
+    const args = JSON.parse(readFileSync(join(dir, "install-args.json"), "utf8"));
+    for (const arg of ["--no-save", "--package-lock=false", "--ignore-scripts", "@earendil-works/pi-agent-core@1.3.12", "typebox@1.3.27"]) assert.ok(args.includes(arg), arg);
+    const bad = run("~1.3.0", { BAD_NESTED: "1" });
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /resolved 1\.11\.0, expected 1\.3\.12/);
+    const old = run("~1.9.0", { OLD_19: "1" });
+    assert.notEqual(old.status, 0);
+    assert.match(old.stderr, /at least 1\.9\.1/);
+    const invalid = run("latest;echo injected");
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /Usage:/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  assert.match(workflow, /typebox@1\.3\.27/);
-  assert.match(hosts, /fail-fast: false/, "a floor failure must not hide a current-host failure");
-  // Both legs pin the host they selected through GITHUB_ENV. A step-level OPL_PI_HOST_SOURCE
-  // would shadow the rolling leg's resolved value and silently drop its wrong-host assertion,
-  // and an empty value is falsy, so the suite would skip the check instead of failing.
-  const floor = hosts.split("Pin the declared floor")[1] ?? "";
-  assert.match(floor, /OPL_PI_HOST_SOURCE=devDependency pi 1\.0\.0/, "the floor must pin the host it installed");
-  assert.doesNotMatch(workflow, /OPL_PI_HOST_SOURCE:/, "pin the selected host through GITHUB_ENV, not step env");
 });
 
 test("the live-config ignore rule is anchored to configs/", () => {

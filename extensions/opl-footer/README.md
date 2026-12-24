@@ -30,7 +30,7 @@ The third row is populated after the first completed turn. Its session and perfo
 - **Three-row layout**: independent left and right segment lists for model/context, mode/usage, and session/performance data
 - **Context bar**: configurable gradient bar with percentage and context-window size
 - **Git integration**: branch plus staged, unstaged, and untracked counts, with invalidation after relevant file and Git commands
-- **Token and cost tracking**: total, cache, input/output, and accumulated cost segments
+- **Token and cost tracking**: total, cache, input/output, and accumulated cost segments. See [Radius billing labels](#radius-billing-labels) for the cost segment's response-based indicator and its attribution limitation.
 - **Codex subscription quota**: optional exact 5-hour and weekly ChatGPT Codex usage percentages with reset countdowns and stale-snapshot fallback
 - **OpenRouter key-limit usage**: optional per-key paid-usage amount, limit, and percentage with stale-snapshot fallback
 - **Session statistics**: prompt, API-call, model tool-call, and compaction counts
@@ -102,7 +102,7 @@ fresh on every `/configurator` invocation.
 | `path` | Session directory (`ExtensionContext.cwd`), not the directory the harness was launched from | `segmentOptions.path.mode`: `"full"` (default) · `"abbreviated"` · `"basename"` |
 | `git` | Git branch and dirty indicators | `showBranch`, `showStaged`, `showUnstaged`, `showUntracked` (all bool) |
 | `context_pct` | Gradient bar + `X.X%` + max tokens | Bar fully configurable via `segmentOptions.contextBar` (see below). % and max tokens use `contextLabel` colour. Max tokens formatted with K/M suffix (e.g. `128k`, `2M`). Usage comes from `ctx.getContextUsage()`; when Pi reports it as unknown right after compaction, the segment estimates the rebuilt projection with Pi’s `estimateTokens()` and marks the bar and values with `≈` until a fresh assistant response provides exact usage. If no projection is available, it renders `(--%)` rather than a stale value. Set `DEBUG_PCT` in `context.ts` to a number (0–100) to pin the bar at a fixed value for visual testing. |
-| `cost` | `$<amount>` (4 decimals, e.g. `$0.0123`) | `$` dim, amount in `cost` colour (`muted` by default). Four decimals keep cheap local or short sessions distinguishable instead of pinning at `$0.00`. Shows dim `(no pricing)` when the session total is zero on a non-local model (provider has no pricing configured), and `(local model)` for local models |
+| `cost` | `$<amount>` (4 decimals, e.g. `$0.0123`) | Shows `(no pricing)` when the session total is zero on a non-local model and no billing label is available; this can include free models. Shows `(local model)` for local models. See [Radius billing labels](#radius-billing-labels) |
 | `thinking` | `Thinking: <LEVEL>` | Dim label, CAPS level with per-level colour; always visible |
 | `mode_switcher` | Unified active mode label | Reads state published by `opl-modes`; `appearance.modeColor` controls the mode value, with hardcoded `muted` fallback |
 | `guard_status` | `Guard: On`, `Guard: Auto-approve`, or `Guard: Off` | [Guardian’s Bash approval state](../opl-guardian/README.md#bash-approval-controls), not its protected-path or session policy; hidden without Guardian |
@@ -123,6 +123,14 @@ fresh on every `/configurator` invocation.
 | `openrouter_usage` | `$3.4500 / $25.0000 (13.8%)` | OpenRouter API-key limit usage; only on the selected `openrouter` provider, optional and hidden by default; a retained snapshot is marked `(stale)` after refresh failure |
 | `separator` | `\|` divider | Coloured via `separator` in `colors` |
 | `text:...` | Literal text, e.g. `text:⚡` | — |
+
+## Radius billing labels
+
+The `cost` segment can show `(sub)` for membership credit or `(payg)` for pay-as-you-go credit. It reads the `x-radius-credit-pool` header from a successful `pi-messages` response; it does not make a separate usage request or report a balance. The label appears only for the selected provider and model associated with that response. Pi's own transition warning remains active.
+
+A missing or unrecognized pool clears the label; unsuccessful HTTP responses leave the previous label unchanged. A free model need not report a pool: one observed Flint response had no header, so no label appeared. Without a label, a zero session cost on a non-local model is displayed as `(no pricing)`, which does not distinguish a free model from missing pricing information.
+
+Pi's response event does not identify the request model. OPL associates the response with the model selected when the event arrives, so changing models during a request or routing to a different model can misattribute the label. Unlike Pi's native footer, this is not guaranteed to reflect the actual request model. The indicator needs a host that emits `after_provider_response`; older compatible hosts do not provide it.
 
 ## Codex Subscription Usage
 
