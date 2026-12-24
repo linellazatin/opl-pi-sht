@@ -26,8 +26,53 @@ console.log(x);</code></pre>
 <footer>FooterPlaceholder copyright nobody</footer>
 </body></html>`;
 
-test("extractMarkdown pulls the article and keeps markdown structure", () => {
-  const { title, markdown } = extractMarkdown(ARTICLE_HTML);
+test("browser HTML extraction terminates on deadline and leaves the event loop responsive", async () => {
+  const html = `<html><body>${"<div>".repeat(500)}<p>text</p>${"</div>".repeat(500)}</body></html>`;
+  let ticks = 0;
+  const heartbeat = setInterval(() => ticks++, 10);
+  const started = Date.now();
+  try {
+    await assert.rejects(extractMarkdown(html, { timeoutMs: 100 }), /timed out/i);
+    assert.ok(Date.now() - started < 2500);
+    assert.ok(ticks > 0, "the event loop must remain responsive during extraction");
+  } finally { clearInterval(heartbeat); }
+});
+
+test("browser extraction aborts promptly and a subsequent extraction succeeds", async () => {
+  const controller = new AbortController();
+  const html = `<html><body>${"<div>".repeat(1000)}<p>text</p>${"</div>".repeat(1000)}</body></html>`;
+  const pending = extractMarkdown(html, { signal: controller.signal, timeoutMs: 5000 });
+  setTimeout(() => controller.abort(), 100);
+  await assert.rejects(pending, /abort/i);
+  assert.match((await extractMarkdown("<p>recovered</p>")).markdown, /recovered/);
+  const already = new AbortController();
+  already.abort();
+  await assert.rejects(extractMarkdown("<p>ignored</p>", { signal: already.signal }), /abort/i);
+});
+
+test("a queued extraction can abort without occupying a worker slot", async () => {
+  const html = `<html><body>${"<div>".repeat(1000)}<p>text</p>${"</div>".repeat(1000)}</body></html>`;
+  const running = new AbortController();
+  const queued = new AbortController();
+  const active = Array.from({ length: 3 }, () => extractMarkdown(html, { signal: running.signal, timeoutMs: 5000 }).then(() => null, (error) => error));
+  try {
+    const waiting = extractMarkdown("<p>queued</p>", { signal: queued.signal, timeoutMs: 5000 });
+    queued.abort();
+    await assert.rejects(waiting, /abort/i);
+  } finally {
+    running.abort();
+    const errors = await Promise.all(active);
+    assert.ok(errors.every((error) => /abort/i.test(String(error))));
+  }
+  assert.match((await extractMarkdown("<p>queue released</p>")).markdown, /queue released/);
+});
+
+test("browser extraction rejects input over its byte ceiling", async () => {
+  await assert.rejects(extractMarkdown("😀".repeat(2_621_441)), /byte extraction limit/);
+});
+
+test("extractMarkdown pulls the article and keeps markdown structure", async () => {
+  const { title, markdown } = await extractMarkdown(ARTICLE_HTML);
   assert.equal(title, "My Post — SiteName");
   assert.ok(markdown.includes("## Section"), "headings survive as atx markdown");
   assert.ok(markdown.includes("```"), "code block survives as fenced markdown");
@@ -36,18 +81,18 @@ test("extractMarkdown pulls the article and keeps markdown structure", () => {
   assert.ok(!markdown.includes("FooterPlaceholder"), "footer boilerplate stripped");
 });
 
-test("extractMarkdown falls back to raw turndown when Readability finds nothing", () => {
-  const { title, markdown } = extractMarkdown("<p>just a tiny fragment</p>");
+test("extractMarkdown falls back to raw turndown when Readability finds nothing", async () => {
+  const { title, markdown } = await extractMarkdown("<p>just a tiny fragment</p>");
   assert.equal(title, "");
   assert.ok(markdown.includes("just a tiny fragment"), "fallback keeps the text");
 });
 
-test("raw mode keeps every sibling in a selector-scoped fragment", () => {
+test("raw mode keeps every sibling in a selector-scoped fragment", async () => {
   // Real fragment from gcash.com #about-gcash: Readability's whole-document
   // candidate scoring, run on the scoped subtree, kept only the "200+"
   // countries card and dropped the heading and five other stat cards.
   const FRAGMENT = `<section id="about-gcash" class="consumer_panel infographics"><div class="aboutus_section strength_section"><div class="bounding-box strength_section mb-section"><div class="aboutus_inner_section strength_section"><h2 class="item h2---title strengths">Strength, in numbers</h2></div><div class="aboutus_inner_section strength_card_section"><div class="strength_card_grid"><div class="strength_card used-gcash"><div class="stack column"><div class="strength_card_title">94M</div><div class="strength_card_description">Filipino have used GCash</div></div></div><div class="strength_card via-gsave"><div class="stack column"><div class="strength_card_title">Over 9M Filipinos</div><div class="strength_card_description">with savings via GSave</div></div></div><div class="strength_card merchants"><div class="stack column"><div class="strength_card_title">6M merchants</div><div class="strength_card_description">and social sellers on the app</div></div></div><div class="strength_card countries"><div class="strength_text_side-to-side"><div class="strength_card_title">200+</div><div class="strength_card_description countries">Countries with Filipino GCash Users</div></div></div><div class="strength_card planted"><div class="stack column"><div class="strength_card_title">3M+</div><div class="strength_card_description">Actual trees planted</div></div></div><div class="strength_card borrowers"><div class="stack column"><div class="strength_card_title">Over 3M borrowers</div><div class="strength_card_description borrowers">through GLoan, GGives, and GCredit</div></div></div></div></div></div></div></section>`;
-  const { title, markdown } = extractMarkdown(FRAGMENT, { raw: true });
+  const { title, markdown } = await extractMarkdown(FRAGMENT, { raw: true });
   assert.equal(title, "", "raw mode does not invent a title");
   assert.ok(markdown.includes("Strength, in numbers"), "heading kept");
   for (const stat of ["94M", "Over 9M Filipinos", "6M merchants", "200+", "3M+", "Over 3M borrowers"]) {

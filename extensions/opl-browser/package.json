@@ -6,7 +6,7 @@
   "license": "MIT",
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
-    "linkedom": "^0.18.13",
+    "jsdom": "^29.1.1",
     "playwright": "^1.49.0",
     "turndown": "^7.2.4"
   }

@@ -6,6 +6,35 @@ import { pinnedFetch, buildRequestOptions } from "../extensions/opl-webaccess/ht
 import { extractPdfBuffer } from "../extensions/opl-webaccess/pdf.ts";
 import { fetchAllContent } from "../extensions/opl-webaccess/extract.ts";
 
+test("HTML extraction respects its deadline without blocking the event loop", async () => {
+  const html = `<html><body>${"<div>".repeat(500)}<p>text</p>${"</div>".repeat(500)}</body></html>`;
+  const response = { ok: true, status: 200, headers: new Headers({ "content-type": "text/html" }), text: () => html };
+  let ticks = 0;
+  const heartbeat = setInterval(() => ticks++, 10);
+  const started = Date.now();
+  try {
+    const [result] = await fetchAllContent(["https://93.184.216.34/"], undefined, { timeoutMs: 100, transport: async () => response });
+    assert.match(result.error ?? "", /abort|timed out/i);
+    assert.ok(Date.now() - started < 2500, "the request must not wait for synchronous extraction");
+    assert.ok(ticks > 0, "the event loop must remain responsive during extraction");
+  } finally { clearInterval(heartbeat); }
+});
+
+test("HTML extraction returns article content and respects caller cancellation", async () => {
+  const html = `<html><head><title>Fixture</title></head><body><article><h1>Fixture</h1><p>${"Readable article text and additional words. ".repeat(25)}</p></article></body></html>`;
+  const response = (body) => ({ ok: true, status: 200, headers: new Headers({ "content-type": "text/html" }), text: () => body });
+  const [normal] = await fetchAllContent(["https://93.184.216.34/"], undefined, { transport: async () => response(html) });
+  assert.equal(normal.error, null);
+  assert.equal(normal.title, "Fixture");
+  assert.match(normal.content, /Readable article text/);
+  const deep = `<html><body>${"<div>".repeat(1000)}<p>text</p>${"</div>".repeat(1000)}</body></html>`;
+  const controller = new AbortController();
+  const pending = fetchAllContent(["https://93.184.216.34/"], controller.signal, { transport: async () => response(deep) });
+  setTimeout(() => controller.abort(), 100);
+  const [aborted] = await pending;
+  assert.match(aborted.error ?? "", /abort/i);
+});
+
 // A complete one-page PDF with byte-correct stream lengths and cross references.
 function pdfFixture() {
   const stream = "BT /F1 12 Tf 72 720 Td (PDF works) Tj ET\n";

@@ -1,6 +1,4 @@
-import { Readability } from "@mozilla/readability";
-import { parseHTML } from "linkedom";
-import TurndownService from "turndown";
+import { extractBounded } from "./bounded-extract.mjs";
 import { extractPdfBuffer } from "./pdf.js";
 import { errorMessage, isAbortError, isPdfUrl, isPdfContentType, resolveSafeHostUrl, type HttpUrlOptions } from "./utils.js";
 import { pinnedFetch, isRedirectStatus, type PinnedResponse } from "./http.js";
@@ -16,11 +14,6 @@ const FETCH_TIMEOUT_MS = 30_000;
 const MAX_REDIRECTS = 5;
 /** Ceiling on the number of URLs a single fetch_content call may include. */
 export const MAX_FETCH_URLS = 20;
-
-const td = new TurndownService({
-  headingStyle: "atx",
-  codeBlockStyle: "fenced",
-});
 
 export async function fetchAllContent(
   urls: string[],
@@ -104,24 +97,12 @@ async function fetchOne(url: string, signal?: AbortSignal, opts: HttpUrlOptions 
       return { url, title: "", content: body, error: null };
     }
 
-    const { document } = parseHTML(body);
-    let article = null;
-    try {
-      article = new Readability(document as unknown as Document).parse();
-    } catch {
-      // Readability failed — fall back to raw turndown
-    }
-
-    if (!article?.content) {
-      return { url, title: "", content: td.turndown(body), error: null };
-    }
-
-    return {
-      url,
-      title: article.title ?? "",
-      content: td.turndown(article.content),
-      error: null,
-    };
+    const article = await extractBounded(body, {
+      signal: fetchSignal,
+      timeoutMs: budget,
+      maxInputBytes: opts.maxResponseBytes ?? MAX_FETCH_BYTES,
+    });
+    return { url, title: article.title, content: article.markdown, error: null };
   } catch (err) {
     if (isAbortError(err)) return { url, title: "", content: "", error: "Aborted" };
     return { url, title: "", content: "", error: errorMessage(err) };

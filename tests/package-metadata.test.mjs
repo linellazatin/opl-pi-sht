@@ -211,6 +211,18 @@ test("every tracked sample parameter is present in the live config", () => {
   }
 });
 
+test("npm packages include the independently installed extraction workers", () => {
+  const proc = spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(proc.status, 0, proc.stderr);
+  const paths = JSON.parse(proc.stdout)[0].files.map((file) => file.path);
+  for (const file of ["bounded-extract.mjs", "bounded-extract.d.mts", "extract-worker.mjs"]) {
+    for (const extension of ["opl-browser", "opl-webaccess"]) {
+      assert.ok(paths.includes(`extensions/${extension}/${file}`), `missing ${extension}/${file}`);
+    }
+    assert.equal(readFileSync(join(ROOT, "extensions/opl-browser", file), "utf8"), readFileSync(join(ROOT, "extensions/opl-webaccess", file), "utf8"), `${file} must not drift between independent installs`);
+  }
+});
+
 test("npm packages include changelog and sample configs but exclude operator configs", async () => {
  const fixture = mkdtempSync(join(tmpdir(), "opl-pack-"));
  try {

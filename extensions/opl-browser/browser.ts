@@ -278,24 +278,26 @@ function serialize<T>(task: () => Promise<T>): Promise<T> {
 export async function runAction(p: BrowserParams, cfg: BrowserConfig, cwd: string, signal?: AbortSignal, onReset?: () => void): Promise<BrowserActionResult & { isCurrent(): boolean }> {
   const timeout = p.action === "wait_for" && p.timeoutMs !== undefined ? p.timeoutMs : cfg.navigationTimeoutMs;
   if (!isBrowserTimeout(timeout)) throw new Error("timeout must be a positive integer in milliseconds (max 2147483647)");
-  return runQueued(timeout, signal, onReset, async (state) => {
+  return runQueued(timeout, signal, onReset, async (state, actionSignal) => {
     const isCurrent = () => state === current;
     if (p.action === "close") {
       await resetBrowser(state, onReset);
       return { text: "Browser closed.", isCurrent };
     }
-    return { ...await runActionInternal(state, p, cfg, cwd), isCurrent };
+    return { ...await runActionInternal(state, p, cfg, cwd, actionSignal), isCurrent };
   });
 }
 
-function runQueued<T>(timeout: number, signal: AbortSignal | undefined, onReset: (() => void) | undefined, task: (state: BrowserState) => Promise<T>): Promise<T> {
+function runQueued<T>(timeout: number, signal: AbortSignal | undefined, onReset: (() => void) | undefined, task: (state: BrowserState, signal: AbortSignal) => Promise<T>): Promise<T> {
   const cancelled = new Error("browser action cancelled");
   if (signal?.aborted) return Promise.reject(cancelled);
 
   let active: BrowserState | undefined;
+  let activeAbort: AbortController | undefined;
   let reject!: (error: Error) => void;
   const interrupted = new Promise<never>((_, fail) => { reject = fail; });
   const interrupt = (error: Error) => {
+    activeAbort?.abort();
     if (active) void resetBrowser(active, onReset);
     reject(error);
   };
@@ -305,10 +307,12 @@ function runQueued<T>(timeout: number, signal: AbortSignal | undefined, onReset:
     // Queued callers can abort promptly without closing the browser used by the active one.
     if (signal?.aborted) throw cancelled;
     const state = active = current;
+    const actionAbort = activeAbort = new AbortController();
     const timer = setTimeout(() => interrupt(new Error(`browser action timed out after ${timeout} ms`)), timeout);
     try {
-      return await Promise.race([task(state), interrupted]);
+      return await Promise.race([task(state, actionAbort.signal), interrupted]);
     } finally {
+      activeAbort = undefined;
       active = undefined;
       clearTimeout(timer);
     }
@@ -316,7 +320,7 @@ function runQueued<T>(timeout: number, signal: AbortSignal | undefined, onReset:
   return Promise.race([queued, interrupted]).finally(() => signal?.removeEventListener("abort", abort));
 }
 
-async function runActionInternal(state: BrowserState, p: BrowserParams, cfg: BrowserConfig, cwd: string): Promise<BrowserActionResult> {
+async function runActionInternal(state: BrowserState, p: BrowserParams, cfg: BrowserConfig, cwd: string, signal: AbortSignal): Promise<BrowserActionResult> {
   const ctx = await ensure(state, cfg);
   if (state !== current) throw new Error("browser action cancelled during setup");
   const boundPage = PAGE_BOUND_ACTIONS.has(p.action) ? pageAt(ctx, state.selectedPage, p.index) : null;
@@ -362,7 +366,7 @@ async function runActionInternal(state: BrowserState, p: BrowserParams, cfg: Bro
       } else {
         html = await target().content();
       }
-      const { markdown } = extractMarkdown(html, { raw: Boolean(selector) });
+      const { markdown } = await extractMarkdown(html, { raw: Boolean(selector), timeoutMs: cfg.navigationTimeoutMs, signal });
       return { text: markdown || "(empty extraction)" };
     }
     case "screenshot": {
