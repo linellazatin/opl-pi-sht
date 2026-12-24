@@ -27,7 +27,7 @@ Full action set: `navigate` (url, or `back`/`forward`/`reload`), `snapshot`, `ex
 
 - **Single dispatcher tool.** One compact schema in the system prompt instead of ~29 per-tool schemas. Keeps the cached prefix small.
 - **Handle + preview output.** Large results (snapshots, console/network logs, evaluate output) are kept out of context: the tool returns a truncated preview plus a `responseId`; call `action: "get"` with that id to page through the full text (`getChars` per page, pass `offset` to continue). Preview and page boundaries snap to codepoints, so a cap never splits a surrogate pair. Screenshots are written to a file, never inlined as base64.
-- **Structured extraction.** `extract` runs Readability + Turndown over the *rendered* (post-JS) DOM — the complement to `opl-webaccess`'s `fetch_content`, which only sees raw HTTP HTML. Static pages: `fetch_content`; rendered or interacted-with pages: `browser:extract`. With a `selector`, the matched element is converted verbatim (no article detection): Readability's candidate scoring is a whole-document heuristic and mispicks inside small subtrees. A selector that matches multiple elements returns a clear error instead of a strict-mode crash, and a selector with no match reports `(no elements match ...)`.
+- **Structured extraction.** `extract` runs jsdom, Readability and Turndown over the *rendered* (post-JS) DOM. With a `selector`, the matched element is converted without article detection. A selector matching multiple elements returns an error, and no match reports `(no elements match ...)`. HTML extraction runs in a terminable worker under the action deadline and cancellation, with at most three active extraction workers per extension instance. Input above 10 MiB of UTF-8 HTML is refused; the browser has already materialized it before this check. jsdom may normalize URLs and malformed HTML differently from the former parser. Workers are not a sandbox, and their heap limits depend on the runtime.
 - **Real Chromium via Playwright.** Navigation with `domcontentloaded` waits, CSS-selector interaction, viewport control, multi-page management.
 - **Scheme + host guards, applied to the whole page.** `navigate`/`new_page` accept http(s)
   only; `file:`, `data:`, and `javascript:` are rejected. The policy is judged on **resolved
@@ -135,8 +135,9 @@ validate.ts  URL/path guards: http/https-only navigation with resolved-address h
              `opl-webaccess/utils.ts` (extensions install per directory, so it cannot be
              a shared import); `tests/net-guard-parity.test.mjs` fails if the two drift.
 paging.ts    Bounded `get` pagination and continuation metadata.
-extract.ts   Pure rendered-HTML → markdown pipeline (linkedom + Readability +
-             turndown), duplicated from opl-webaccess to keep installs independent.
+extract.ts   Rendered-HTML → markdown entry point; bounded-extract.mjs and
+             extract-worker.mjs isolate jsdom, Readability and Turndown. These worker
+             files are duplicated from opl-webaccess to keep installs independent.
 config.ts    DEFAULT_CONFIG + loadUserConfig (user overrides win via ??).
 ```
 

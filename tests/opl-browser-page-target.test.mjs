@@ -95,6 +95,18 @@ async function driver(onNewPage = () => {}) {
   return { pages, act, get closes() { return closes; }, dispose: async () => { await closeBrowser(); chromium.launch = launch; } };
 }
 
+test("aborting browser extraction terminates the action and resets the browser", async () => {
+  const h = await driver();
+  const controller = new AbortController();
+  try {
+    h.pages[0].content = async () => `<html><body>${"<div>".repeat(1000)}<p>text</p>${"</div>".repeat(1000)}</body></html>`;
+    const pending = h.act({ action: "extract" }, DEFAULT_CONFIG, controller.signal);
+    setTimeout(() => controller.abort(), 100);
+    await assert.rejects(pending, /cancelled/i);
+    assert.ok(h.closes > 0);
+  } finally { await h.dispose(); }
+});
+
 test("externally closing the selected page requires explicit recovery", async () => {
   const h = await driver();
   try {

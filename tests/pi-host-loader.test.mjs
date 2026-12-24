@@ -63,6 +63,34 @@ test("Pi host loader loads every package extension without errors", async () => 
   });
 });
 
+test("Node Pi host can load and cancel both packaged extraction workers", async () => {
+  await withAgentDir(async (agentDir) => {
+    for (const extension of ["opl-browser", "opl-webaccess"]) {
+      const helper = pathToFileURL(join(process.cwd(), "extensions", extension, "bounded-extract.mjs")).href;
+      const fixture = join(agentDir, `${extension}-worker.ts`);
+      writeFileSync(fixture, `import { extractBounded } from ${JSON.stringify(helper)};
+        export default function(pi) { pi.registerTool({name:'worker_fixture', label:'worker', description:'worker fixture', parameters:{type:'object',properties:{}}, async execute(_id,args,signal) {const r=await extractBounded(args.html,{signal,timeoutMs:args.timeoutMs});return {content:[{type:'text',text:r.markdown}]};}}); }`);
+      const script = `import {pathToFileURL} from 'node:url';
+        const [entry,cwd,agentDir,fixture]=process.argv.slice(1);
+        const host=await import(pathToFileURL(entry).href);
+        const loaded=await host.discoverAndLoadExtensions([fixture],cwd,agentDir);
+        if(loaded.errors.length) throw new Error(JSON.stringify(loaded.errors));
+        const tool=loaded.extensions[0].tools.get('worker_fixture').definition;
+        const result=await tool.execute('fixture',{html:'<p>worker works</p>'},undefined,undefined,{});
+        if(!result.content[0].text.includes('worker works')) throw new Error('worker extraction failed');
+        const controller=new AbortController(); controller.abort();
+        try { await tool.execute('fixture',{html:'<p>ignored</p>'},controller.signal,undefined,{}); throw new Error('pre-aborted worker ran'); }
+        catch(error) { if(!/abort/i.test(String(error))) throw error; }
+        const deep='<html><body>'+'<div>'.repeat(1000)+'<p>text</p>'+'</div>'.repeat(1000)+'</body></html>';
+        try { await tool.execute('fixture',{html:deep,timeoutMs:150},undefined,undefined,{}); throw new Error('deadline did not fire'); }
+        catch(error) { if(!/timed out/i.test(String(error))) throw error; }`;
+      await execFileAsync("node", ["--input-type=module", "-e", script, host.entry, process.cwd(), agentDir, fixture], {
+        cwd: process.cwd(), env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" }, timeout: 30_000,
+      });
+    }
+  });
+}, 60000);
+
 test("Guardian matches the selected host's file-tool targets", async () => {
   await withAgentDir(async (agentDir) => {
     const cwd = join(agentDir, "workspace");

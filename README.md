@@ -19,6 +19,7 @@ A portable collection of various Pi coding agent extensions. Repository director
 >
 > - `opl-guardian` follows the host's file-path resolution, including Pi 1.11.0 literal names and existing-file fallbacks. Path checks remain preflight checks, not filesystem isolation.
 > - The `opl-footer` displays Radius billing labels from successful response headers, with [request-attribution limitations](extensions/opl-footer/README.md#radius-billing-labels). CI tests the Pi `1.0.0` floor and each minor through `1.11.x`.
+> - Browser and web HTML extraction use terminable workers and jsdom instead of the vulnerable LinkeDOM dependency. See [browser limits](extensions/opl-browser/README.md#extension-features) and [web-access limits](extensions/opl-webaccess/README.md#extension-features).
 >
 > ### v0.4.2 `opl-guardian` Bash approval controls and Pi 1.9.1 validation
 >

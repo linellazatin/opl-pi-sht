@@ -2,9 +2,11 @@
 
 ## [0.4.3] - Pi 1.11.0 compatibility + enhancements
 
-- **`opl-guardian`**: check the host's actual literal or fallback file target, including URLs and symlinks. Pi 1.11.0 read and edit fallbacks could previously bypass a protected-path check or cause a false denial. Checks remain preflight, not filesystem confinement.
-- **`opl-footer`**: display Radius `(sub)` or `(payg)` from successful response headers; Pi retains its own billing warning. Pi's extension event lacks the request model, so an in-flight model change or routing can misattribute the label.
-- **CI**: test the exact Pi 1.0.0 floor, every minor's latest patch through 1.11.x, and exact Pi 1.11.0. Pin and verify each host's complete Pi cohort, add real-host path regression checks, and correct the questionnaire host fixture for Pi 1.4's dialog cleanup.
+- **`opl-guardian`**: checked the host's actual literal or fallback file target, including URLs and symlinks. Pi 1.11.0 read and edit fallbacks could previously bypass a protected-path check or cause a false denial. Checks remain preflight, not filesystem confinement.
+- **`opl-footer`**: added Radius `(sub)` or `(payg)` labels from successful response headers; Pi retains its own billing warning. Pi's extension event lacks the request model, so an in-flight model change or routing can misattribute the label.
+- **`opl-browser` / `opl-webaccess`**: replaced the vulnerable LinkeDOM dependency with jsdom and moved HTML-to-Markdown extraction into concurrency-limited, terminable workers.
+  - **Breaking behavior:** browser extraction now rejects HTML over 10 MiB, and extraction exceeding its deadline now fails instead of continuing. URL normalization and malformed HTML output may differ.
+- **CI**: tested the exact Pi 1.0.0 floor, every minor's latest patch through 1.11.x, and exact Pi 1.11.0. Pinned and verified each host's complete Pi cohort, added real-host path regression checks, and corrected the questionnaire host fixture for Pi 1.4's dialog cleanup.
 
 ## [0.4.2] - Guardian Bash approval controls and Pi 1.9.1 validation
 

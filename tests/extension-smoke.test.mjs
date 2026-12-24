@@ -68,7 +68,7 @@ test(`bundles ${extension} extension entrypoint`, () => {
     "--external", "@earendil-works/pi-ai",
     "--external", "typebox",
     "--external", "turndown",
-    "--external", "linkedom",
+    "--external", "jsdom",
     "--external", "@mozilla/readability",
     "--external", "unpdf",
     "--external", "playwright",
