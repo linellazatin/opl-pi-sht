@@ -105,7 +105,7 @@ test("compatibility CI covers the exact floor and the assessed host", () => {
   assert.match(hosts, /npm run typecheck/);
   assert.match(hosts, /npm test/);
   assert.match(hosts, /git diff --exit-code -- package\.json package-lock\.json/);
-  assert.match(workflow, /^  schedule:\n    - cron: /m);
+  assert.doesNotMatch(workflow, /^  schedule:/m, "validate.yml has no weekly schedule; pi-canary.yml is the only scheduled workflow");
   assert.match(workflow, /^  workflow_dispatch:$/m);
   assert.doesNotMatch(hosts, /OPL_PI_HOST_SOURCE:/, "do not shadow the selected host from GITHUB_ENV");
 });

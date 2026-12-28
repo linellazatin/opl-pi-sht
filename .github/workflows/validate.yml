@@ -5,9 +5,9 @@ on:
   push:
     branches:
       - main
-  # Test newly published patches without waiting for a push.
-  schedule:
-    - cron: "17 6 * * 1"
+  # No weekly schedule: the host lanes pin exact versions, so a scheduled
+  # re-run only repeats PR/push results. The weekly upstream signal is
+  # pi-canary.yml, which tracks the registry's latest stable.
   workflow_dispatch:
   # A tag calls this workflow through release.yml, so validation runs once on its commit.
   workflow_call:
