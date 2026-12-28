@@ -1,0 +1,65 @@
+name: Pi Canary
+
+on:
+  # Watch newly published stable Pi releases without waiting for a push.
+  # A red run means the latest stable needs review; it does not block PRs.
+  schedule:
+    - cron: "31 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    name: Latest stable Pi canary
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    env:
+      PI_CODING_AGENT_DIR: /tmp/opl-pi-agent
+      PI_MANAGED_INSTALL_ROOT: /tmp/opl-no-managed-install
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+      - name: Resolve latest stable Pi
+        run: |
+          VERSION=$(npm view @earendil-works/pi-coding-agent version)
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Unexpected latest Pi version: $VERSION" >&2
+            exit 1
+          fi
+          echo "CANARY_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "### Pi canary target: $VERSION" >> "$GITHUB_STEP_SUMMARY"
+      - run: npm ci
+      - name: Install and verify the latest stable Pi cohort
+        run: node scripts/check-pi-compatibility.mjs --canary
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Ensure dependency metadata is unchanged
+        run: git diff --exit-code -- package.json package-lock.json
+      - name: Report canary failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Pi canary failure on ${CANARY_VERSION:-unknown}"
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          EXISTING=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "Canary still failing for ${CANARY_VERSION:-unknown}: $RUN_URL"
+          else
+            gh label create pi-canary --color e6edf8 --description "Automated Pi canary alerts" 2>/dev/null || true
+            gh issue create --title "$TITLE" --label pi-canary \
+              --body "The weekly canary against the latest stable Pi (${CANARY_VERSION:-unknown}) failed: $RUN_URL
+
+          Run the full assessment in pi-projects before extending the compatibility matrix or changing the extensions. A green triage in pi-projects (\`node pi-triage.mjs\`) narrows which release introduced the break."
+          fi
