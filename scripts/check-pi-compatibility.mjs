@@ -4,19 +4,25 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 // Run in a disposable checkout: this replaces node_modules but not the manifests or lockfile.
-const [selector, ...extra] = process.argv.slice(2);
-if (!selector || extra.length || !/^(?:1\.0\.0|1\.11\.0|~1\.(?:[0-9]|1[01])\.0)$/.test(selector)) {
-  throw new Error("Usage: node scripts/check-pi-compatibility.mjs <1.0.0, 1.11.0, or ~1.0.0 through ~1.11.0>");
+const [selectorArg, ...extra] = process.argv.slice(2);
+// --canary serves the weekly canary run only: it tracks the current registry
+// latest outside the reviewed selector list. Blocking matrix lanes keep reviewed selectors.
+const canary = selectorArg === "--canary";
+const selector = canary ? "latest" : selectorArg;
+if ((!canary && (!selector || !/^(?:1\.0\.0|1\.11\.0|1\.12\.0|~1\.(?:[0-9]|1[0-2])\.0)$/.test(selector))) || extra.length) {
+  throw new Error("Usage: node scripts/check-pi-compatibility.mjs <1.0.0, 1.11.0, 1.12.0, or ~1.0.0 through ~1.12.0>, or --canary for the registry latest");
 }
 const npmJson = (args) => JSON.parse(execFileSync("npm", args, { encoding: "utf8" }) || "{}");
 const versions = npmJson(["view", `@earendil-works/pi-coding-agent@${selector}`, "version", "--json"]);
 const match = selector.match(/^~(\d+)\.(\d+)\.0$/);
-const candidates = [versions].flat().filter((version) => {
-  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return false;
-  if (!match) return version === selector;
-  const [major, minor] = version.split(".");
-  return major === match[1] && minor === match[2];
-});
+const candidates = canary
+  ? (typeof versions === "string" && /^\d+\.\d+\.\d+$/.test(versions) ? [versions] : [])
+  : [versions].flat().filter((version) => {
+      if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return false;
+      if (!match) return version === selector;
+      const [major, minor] = version.split(".");
+      return major === match[1] && minor === match[2];
+    });
 candidates.sort((a, b) => {
   const x = a.split(".").map(Number);
   const y = b.split(".").map(Number);
@@ -25,6 +31,11 @@ candidates.sort((a, b) => {
 const version = candidates.at(-1);
 if (!version) throw new Error(`No stable Pi version matches ${selector}`);
 if (selector === "~1.9.0" && version === "1.9.0") throw new Error("Pi 1.9.x must resolve at least 1.9.1");
+if (canary) {
+  // Record the install target before any later step can fail.
+  if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CANARY_VERSION=${version}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Pi canary target: ${version}\n`);
+}
 
 // Older hosts use caret ranges for Pi siblings. Recursively pin the selected release's
 // entire Pi cohort rather than letting a newer lockfile supply incompatible internals.
@@ -72,6 +83,7 @@ for (const [name, manifest] of queue) {
 const installedTypebox = JSON.parse(readFileSync(join(process.cwd(), "node_modules/typebox/package.json"), "utf8")).version;
 if (installedTypebox !== typebox) throw new Error(`typebox resolved ${installedTypebox}, expected ${typebox}`);
 rows.push(`- typebox: ${installedTypebox}`);
-console.log(`Pi ${selector} resolved ${version}\n${rows.join("\n")}`);
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Pi ${selector}\n${rows.join("\n")}\n`);
+const label = canary ? "canary" : selector;
+console.log(`Pi ${label} resolved ${version}\n${rows.join("\n")}`);
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Pi ${label}\n${rows.join("\n")}\n`);
 if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `OPL_PI_HOST_SOURCE=devDependency pi ${version}\n`);
