@@ -36,14 +36,14 @@ jobs:
           cd ../opl-webaccess && npm audit --omit=dev --audit-level=high
 
   # Pin the exact floor and each minor's latest patch in separate, isolated jobs.
-  # Keep the exact 1.11.0 regression lane even when its rolling patch moves forward.
+  # Keep the exact newest-assessed regression lane (currently 1.12.0) even when its rolling patch moves forward.
   hosts:
     name: Pi compatibility (${{ matrix.host }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        host: ['1.0.0', '~1.0.0', '~1.1.0', '~1.2.0', '~1.3.0', '~1.4.0', '~1.5.0', '~1.6.0', '~1.7.0', '~1.8.0', '~1.9.0', '~1.10.0', '~1.11.0', '1.11.0']
+        host: ['1.0.0', '~1.0.0', '~1.1.0', '~1.2.0', '~1.3.0', '~1.4.0', '~1.5.0', '~1.6.0', '~1.7.0', '~1.8.0', '~1.9.0', '~1.10.0', '~1.11.0', '~1.12.0', '1.12.0']
     env:
       PI_CODING_AGENT_DIR: /tmp/opl-pi-agent
       PI_MANAGED_INSTALL_ROOT: /tmp/opl-no-managed-install

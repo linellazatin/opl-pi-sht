@@ -91,14 +91,14 @@ test("release delegates validation to validate.yml instead of re-running the sui
   assert.match(scopes, /permissions:\n      id-token: write\n      contents: write/, "publishing keeps its OIDC and release scopes");
 });
 
-test("compatibility CI covers the exact floor and every Pi 1.0 through 1.11 minor", () => {
+test("compatibility CI covers the exact floor and every Pi 1.0 through 1.12 minor", () => {
   const workflow = readFileSync(join(ROOT, ".github/workflows/validate.yml"), "utf8");
   const hosts = jobBlock(workflow, "hosts");
   assert.ok(hosts);
   const matrix = hosts.match(/^\s+host: \[(.+)\]$/m);
   assert.ok(matrix, "the host matrix must list independent version selectors");
   const selectors = [...matrix[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
-  assert.deepEqual(selectors, ["1.0.0", ...Array.from({ length: 12 }, (_, minor) => `~1.${minor}.0`), "1.11.0"]);
+  assert.deepEqual(selectors, ["1.0.0", ...Array.from({ length: 13 }, (_, minor) => `~1.${minor}.0`), "1.12.0"]);
   assert.match(hosts, /fail-fast: false/);
   assert.match(hosts, /PI_MANAGED_INSTALL_ROOT:/);
   assert.match(hosts, /node scripts\/check-pi-compatibility\.mjs "\$PI_HOST_RANGE"/);

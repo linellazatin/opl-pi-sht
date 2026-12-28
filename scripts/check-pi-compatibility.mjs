@@ -5,8 +5,8 @@ import { dirname, join } from "node:path";
 
 // Run in a disposable checkout: this replaces node_modules but not the manifests or lockfile.
 const [selector, ...extra] = process.argv.slice(2);
-if (!selector || extra.length || !/^(?:1\.0\.0|1\.11\.0|~1\.(?:[0-9]|1[01])\.0)$/.test(selector)) {
-  throw new Error("Usage: node scripts/check-pi-compatibility.mjs <1.0.0, 1.11.0, or ~1.0.0 through ~1.11.0>");
+if (!selector || extra.length || !/^(?:1\.0\.0|1\.11\.0|1\.12\.0|~1\.(?:[0-9]|1[0-2])\.0)$/.test(selector)) {
+  throw new Error("Usage: node scripts/check-pi-compatibility.mjs <1.0.0, 1.11.0, 1.12.0, or ~1.0.0 through ~1.12.0>");
 }
 const npmJson = (args) => JSON.parse(execFileSync("npm", args, { encoding: "utf8" }) || "{}");
 const versions = npmJson(["view", `@earendil-works/pi-coding-agent@${selector}`, "version", "--json"]);
