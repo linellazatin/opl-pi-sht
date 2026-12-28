@@ -28,17 +28,8 @@ jobs:
           node-version: "22"
           cache: npm
       - uses: oven-sh/setup-bun@v2
-      - name: Resolve latest stable Pi
-        run: |
-          VERSION=$(npm view @earendil-works/pi-coding-agent version)
-          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "Unexpected latest Pi version: $VERSION" >&2
-            exit 1
-          fi
-          echo "CANARY_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "### Pi canary target: $VERSION" >> "$GITHUB_STEP_SUMMARY"
       - run: npm ci
-      - name: Install and verify the latest stable Pi cohort
+      - name: Resolve, install and verify the latest stable Pi cohort
         run: node scripts/check-pi-compatibility.mjs --canary
       - name: Typecheck
         run: npm run typecheck

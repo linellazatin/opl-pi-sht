@@ -108,6 +108,9 @@ test("compatibility CI covers the exact floor and the assessed host", () => {
   assert.doesNotMatch(workflow, /^  schedule:/m, "validate.yml has no weekly schedule; pi-canary.yml is the only scheduled workflow");
   assert.match(workflow, /^  workflow_dispatch:$/m);
   assert.doesNotMatch(hosts, /OPL_PI_HOST_SOURCE:/, "do not shadow the selected host from GITHUB_ENV");
+  const canary = readFileSync(join(ROOT, ".github/workflows/pi-canary.yml"), "utf8");
+  assert.match(canary, /run: node scripts\/check-pi-compatibility\.mjs --canary/);
+  assert.doesNotMatch(canary, /npm view/, "only the compatibility runner should resolve latest");
 });
 
 test("Pi cohort installer resolves a stable patch and rejects nested version drift", () => {
@@ -119,12 +122,13 @@ test("Pi cohort installer resolves a stable patch and rejects nested version dri
 const fs = require("node:fs"), path = require("node:path");
 const args = process.argv.slice(2);
 if (args[0] === "view") {
-  if (args[2] === "version") console.log(JSON.stringify(process.env.OLD_19 ? ["1.9.0"] : ["1.3.9", "1.3.2", "1.3.12", "1.3.99-beta.1"]));
+  if (args[2] === "version") console.log(JSON.stringify(args[1].endsWith("@latest") ? "1.13.0" : process.env.OLD_19 ? ["1.9.0"] : ["1.3.9", "1.3.2", "1.3.12", "1.3.99-beta.1"]));
   else if (args[1].includes("pi-coding-agent@")) console.log(JSON.stringify({ "@earendil-works/pi-ai": "^1.3.0", typebox: "1.3.27" }));
   else if (args[1].includes("pi-ai@")) console.log(JSON.stringify({ "@earendil-works/pi-agent-core": "^1.3.0" }));
   else process.stdout.write("");
 } else if (args[0] === "install") {
   fs.writeFileSync("install-args.json", JSON.stringify(args));
+  if (process.env.FAIL_INSTALL) process.exit(1);
   for (const spec of args.filter(x => !x.startsWith("-" ) && x !== "install")) {
     const split = spec.lastIndexOf("@");
     const file = path.join("node_modules", spec.slice(0, split), "package.json");
@@ -158,6 +162,14 @@ if (args[0] === "view") {
     const invalid = run("latest;echo injected");
     assert.notEqual(invalid.status, 0);
     assert.match(invalid.stderr, /Usage:/);
+    writeFileSync(envFile, "");
+    writeFileSync(summary, "");
+    const canary = run("--canary", { FAIL_INSTALL: "1" });
+    assert.equal(canary.status, 1);
+    const canaryArgs = JSON.parse(readFileSync(join(dir, "install-args.json"), "utf8"));
+    assert.ok(canaryArgs.includes("@earendil-works/pi-coding-agent@1.13.0"));
+    assert.equal(readFileSync(envFile, "utf8"), "CANARY_VERSION=1.13.0\n");
+    assert.match(readFileSync(summary, "utf8"), /Pi canary target: 1\.13\.0/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -31,6 +31,11 @@ candidates.sort((a, b) => {
 const version = candidates.at(-1);
 if (!version) throw new Error(`No stable Pi version matches ${selector}`);
 if (selector === "~1.9.0" && version === "1.9.0") throw new Error("Pi 1.9.x must resolve at least 1.9.1");
+if (canary) {
+  // Record the install target before any later step can fail.
+  if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV, `CANARY_VERSION=${version}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Pi canary target: ${version}\n`);
+}
 
 // Older hosts use caret ranges for Pi siblings. Recursively pin the selected release's
 // entire Pi cohort rather than letting a newer lockfile supply incompatible internals.

@@ -3,7 +3,7 @@
 ## [0.4.4] - Pi 1.12.0 compatibility coverage
 
 - **CI**: the blocking host matrix is streamlined to the exact floor `1.0.0` and the exact assessed host `1.12.0`; the reproducible `1.9.1` lockfile baseline runs in its own job. The compatibility runner accepts both selectors. Each lane still resolves and verifies the complete Pi cohort and the host's TypeBox pin.
-- **CI**: a weekly canary workflow (`pi-canary.yml`) tests the registry's current latest stable Pi with `--canary` and opens an issue when it fails; new minors join the blocking matrix only through a full assessment.
+- **CI**: a weekly canary workflow (`pi-canary.yml`) resolves the registry's latest stable Pi once with `--canary` and uses that exact version for testing, summaries, and failure issues; new minors join the blocking matrix only through a full assessment.
 - **Compatibility**: revalidated all 13 extensions on the exact Pi 1.12.0 host (660 checks, no skips). Pi 1.12.0 is a small host delta (a `semver` security bump, a `bash` timeout-message fix, and Radius/Google wording) with no extension runtime changes; the `1.9.1` lockfile baseline and `1.0.0` floor are unchanged.
 
 ## [0.4.3] - Pi 1.11.0 compatibility + enhancements

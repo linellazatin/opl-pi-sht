@@ -18,7 +18,7 @@ A portable collection of various Pi coding agent extensions. Repository director
 > ### v0.4.4 Pi 1.12.0 compatibility coverage
 >
 > - Revalidated all 13 extensions on the exact Pi 1.12.0 host (660 checks, no skips); no extension runtime changes. The blocking host matrix is streamlined to exact `1.0.0` (floor) and `1.12.0` (assessed), with the lockfile baseline in its own job.
-> - A weekly canary (`pi-canary.yml`) tests the registry's current latest stable Pi and opens an issue on failure; new minors join the matrix only through a full assessment.
+> - A weekly canary (`pi-canary.yml`) resolves the registry's latest stable Pi once and uses that exact version for testing and reporting; new minors join the matrix only through a full assessment.
 >
 > ### v0.4.3 Pi 1.11.0 compatibility + enhancements
 >
@@ -295,7 +295,7 @@ Host tests use Pi’s coercing validator on every registered tool and check Bash
 - Pi `>=1.4`: real Responses converter declarations through the loaded ctxtrim handler.
 - Pi `>=1.5.1`: overlay-registry cleanup that `opl-todo` relies on.
 
-Callable `validate.yml` owns `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. The reproducible `1.9.1` lockfile baseline runs in its own job. Separate host lanes test the exact floor `1.0.0` and the exact assessed host `1.12.0`. Each lane resolves and verifies the complete Pi dependency cohort and the host's TypeBox pin without changing dependency metadata, disables managed-install discovery, and requires tests to use its selected host. A weekly canary (`pi-canary.yml`) tests the registry's current latest stable and opens an issue on failure, and new minors join the matrix only through a full assessment.
+Callable `validate.yml` owns `npm ci`, strict typechecking, the full suite, dependency audits, and the host matrix. The reproducible `1.9.1` lockfile baseline runs in its own job. Separate host lanes test the exact floor `1.0.0` and the exact assessed host `1.12.0`. Each lane resolves and verifies the complete Pi dependency cohort and the host's TypeBox pin without changing dependency metadata, disables managed-install discovery, and requires tests to use its selected host. A weekly canary (`pi-canary.yml`) resolves the registry's latest stable Pi once. The selected version is recorded before installation and reused in the summary and failure alert. New minors join the matrix only through a full assessment.
 
 On tags, `release.yml` calls validation via `needs: validate`, then checks that `v<version>` matches `package.json`, extracts the changelog, runs `npm publish`, and creates the GitHub release. `validate.yml` has no tag trigger, so validation runs once on the tagged commit. If GitHub release creation fails after publication, verify the npm version and create the GitHub release separately; do not republish.
 
